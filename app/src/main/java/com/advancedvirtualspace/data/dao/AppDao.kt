@@ -45,9 +45,6 @@ interface AppDao {
     @Query("SELECT COUNT(*) FROM apps WHERE isVirtualizable = :isVirtualizable")
     suspend fun getVirtualizableAppCount(isVirtualizable: Boolean): Int
 
-    @Query("SELECT * FROM apps WHERE packageName = :packageName LIMIT 1")
-    suspend fun getAppByPackageName(packageName: String): AppEntity?
-
     @Query("SELECT COUNT(*) FROM apps")
     suspend fun getTotalAppCount(): Int
 

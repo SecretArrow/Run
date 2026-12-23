@@ -273,7 +273,7 @@ fun ResourceBar(label: String, progress: Float, color: Color) {
         }
         Spacer(modifier = Modifier.height(4.dp))
         LinearProgressIndicator(
-            progress = { progress },
+            progress = progress,
             modifier = Modifier.fillMaxWidth(),
             color = color,
             trackColor = MaterialTheme.colorScheme.surfaceVariant

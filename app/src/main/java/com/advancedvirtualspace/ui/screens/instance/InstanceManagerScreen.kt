@@ -11,7 +11,7 @@ import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.VirtualRealityTool
+
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -68,8 +68,11 @@ fun InstanceManagerScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { viewModel.showCreateInstanceDialog() },
-                enabled = !isCreating,
+                onClick = {
+                    if (!isCreating) {
+                        viewModel.showCreateInstanceDialog()
+                    }
+                },
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
                 Icon(
@@ -160,6 +163,7 @@ fun instanceStateColor(state: InstanceState): Color = when (state) {
     InstanceState.UNKNOWN -> Color(0xFF757575)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InstanceCard(
     instance: InstanceEntity,
@@ -256,7 +260,7 @@ fun EmptyState() {
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = Icons.Default.VirtualRealityTool,
+            imageVector = Icons.Default.Android,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.outline,
             modifier = Modifier.size(64.dp)

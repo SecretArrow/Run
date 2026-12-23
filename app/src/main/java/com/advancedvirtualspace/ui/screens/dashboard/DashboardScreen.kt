@@ -195,15 +195,15 @@ fun StatsRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         stats.forEach { stat ->
-            StatCard(stat)
+            StatCard(stat, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-fun StatCard(stat: StatItem) {
+fun StatCard(stat: StatItem, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
@@ -275,9 +275,7 @@ fun StorageRow(
             Spacer(modifier = Modifier.height(12.dp))
 
             LinearProgressIndicator(
-                progress = {
-                    if (totalStorage > 0) usedStorage.toFloat() / totalStorage.toFloat() else 0f
-                },
+                progress = if (totalStorage > 0) usedStorage.toFloat() / totalStorage.toFloat() else 0f,
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -337,7 +335,7 @@ fun RamRow(ramUsage: Long) {
             Spacer(modifier = Modifier.height(12.dp))
 
             LinearProgressIndicator(
-                progress = { (ramInMb.toFloat() / totalRamMb.toFloat()).coerceIn(0f, 1f) },
+                progress = (ramInMb.toFloat() / totalRamMb.toFloat()).coerceIn(0f, 1f),
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.secondary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -395,16 +393,17 @@ fun QuickActions(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             actions.forEach { action ->
-                QuickActionButton(action)
+                QuickActionButton(action, Modifier.weight(1f))
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QuickActionButton(action: ActionItem) {
+fun QuickActionButton(action: ActionItem, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface

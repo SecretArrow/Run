@@ -17,7 +17,7 @@ data class AppEntity(
     
     val packageName: String, // Android package name
     val appName: String,
-    val appIcon: String?,
+    val appIcon: String? = null,
     val versionName: String?,
     val versionCode: Long?,
     

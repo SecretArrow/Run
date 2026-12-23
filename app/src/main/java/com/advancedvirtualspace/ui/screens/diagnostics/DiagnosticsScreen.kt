@@ -56,8 +56,11 @@ fun DiagnosticsScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { viewModel.runDiagnostics() },
-                enabled = !isRunning,
+                onClick = {
+                    if (!isRunning) {
+                        viewModel.runDiagnostics()
+                    }
+                },
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
                 Icon(
@@ -132,19 +135,19 @@ fun DiagnosticsOverview(diagnostics: List<DiagnosticItem>) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                DiagnosticStat("Total", diagnostics.size.toString())
-                DiagnosticStat("Passed", passed.toString())
-                DiagnosticStat("Failed", failed.toString())
-                DiagnosticStat("Pending", pending.toString())
+                DiagnosticStat("Total", diagnostics.size.toString(), Modifier.weight(1f))
+                DiagnosticStat("Passed", passed.toString(), Modifier.weight(1f))
+                DiagnosticStat("Failed", failed.toString(), Modifier.weight(1f))
+                DiagnosticStat("Pending", pending.toString(), Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-fun DiagnosticStat(label: String, value: String) {
+fun DiagnosticStat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(

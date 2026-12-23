@@ -21,7 +21,7 @@ data class InstanceEntity(
     val instanceId: String, // UUID for this instance
     val appId: String, // Package name of the original app
     val appName: String,
-    val appIcon: String?,
+    val appIcon: String? = null,
     val displayName: String,
     
     val state: InstanceState = InstanceState.IDLE,

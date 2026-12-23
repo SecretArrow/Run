@@ -75,5 +75,6 @@ enum class InstanceState {
     CRASHED,
     INSTALLING,
     BACKING_UP,
-    RESTORING
+    RESTORING,
+    UNKNOWN
 }

@@ -63,8 +63,11 @@ fun BackupCenterScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { viewModel.showCreateBackupDialog() },
-                enabled = !isCreating && !isRestoring,
+                onClick = {
+                    if (!isCreating && !isRestoring) {
+                        viewModel.showCreateBackupDialog()
+                    }
+                },
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
                 Icon(
@@ -143,6 +146,7 @@ fun BackupList(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupCard(
     backup: BackupEntity,

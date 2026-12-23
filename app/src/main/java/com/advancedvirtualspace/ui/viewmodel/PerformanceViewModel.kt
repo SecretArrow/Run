@@ -52,7 +52,7 @@ class PerformanceViewModel @Inject constructor() : ViewModel() {
     private fun updateMetrics() {
         _cpuUsage.value = (Math.random() * 30).toInt() + 20 // Simulate 20-50% CPU usage
         _ramUsage.value = (Math.random() * 500).toInt() + 300 // Simulate 300-800 MB RAM usage
-        _storageUsage.value = (Math.random() * 10).toInt() + 10 // Simulate 10-20 GB storage usage
+        _storageUsage.value = ((Math.random() * 10).toInt() + 10).toFloat() // Simulate 10-20 GB storage usage
         _batteryUsage.value = (Math.random() * 15).toInt() + 5 // Simulate 5-20% battery usage
         _activeProcesses.value = (Math.random() * 5).toInt() + 3 // Simulate 3-8 active processes
     }

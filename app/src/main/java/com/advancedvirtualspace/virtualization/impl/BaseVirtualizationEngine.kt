@@ -203,7 +203,7 @@ class BaseVirtualizationEngine : VirtualizationEngine {
         }
 
         // Check if it has a valid main activity
-        return packageInfo.activities?.any { it.name?.contains("LAUNCHER") } == true
+        return packageInfo.activities?.any { it.name?.contains("LAUNCHER") == true } == true
     }
 
     private fun validateApkStructure(appId: String) {
@@ -298,8 +298,13 @@ class BaseVirtualizationEngine : VirtualizationEngine {
     ): List<String> {
         val requirements = mutableListOf<String>()
 
-        if (appInfo.requestedPermissions?.contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES) == true) {
-            requirements.add("Requires INSTALL_PACKAGES permission")
+        val targetSdk = appInfo.targetSdkVersion
+        if (targetSdk > 34) {
+            requirements.add("Targets Android API $targetSdk which exceeds the supported range")
+        }
+
+        if (targetSdk < 30) {
+            requirements.add("Targets an Android version below the minimum supported (API 30)")
         }
 
         return requirements

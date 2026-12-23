@@ -65,9 +65,10 @@ fun ApplicationLibraryScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive"))
+                    if (!isImporting) {
+                        apkPickerLauncher.launch(arrayOf("application/vnd.android.package-archive"))
+                    }
                 },
-                enabled = !isImporting,
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
                 if (isImporting) {
@@ -171,6 +172,7 @@ fun AppList(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppCard(
     app: AppEntity,
