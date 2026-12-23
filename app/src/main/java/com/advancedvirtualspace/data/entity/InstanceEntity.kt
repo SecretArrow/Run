@@ -9,9 +9,9 @@ import java.util.Date
 @Entity(
     tableName = "instances",
     indices = [
-        Index(value = ["appId"], name = "index_app_id"),
-        Index(value = ["instanceId"], name = "index_instance_id"),
-        Index(value = ["state"], name = "index_state")
+        Index(value = ["appId"], name = "index_instance_app_id"),
+        Index(value = ["instanceId"], name = "index_instance_uuid"),
+        Index(value = ["state"], name = "index_instance_state")
     ]
 )
 data class InstanceEntity(

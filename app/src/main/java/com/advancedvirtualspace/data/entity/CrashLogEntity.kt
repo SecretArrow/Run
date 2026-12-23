@@ -8,9 +8,9 @@ import java.util.Date
 @Entity(
     tableName = "crash_logs",
     indices = [
-        Index(value = ["instanceId"], name = "index_instance_id"),
-        Index(value = ["createdAt"], name = "index_created_at"),
-        Index(value = ["isResolved"], name = "index_resolved")
+        Index(value = ["instanceId"], name = "index_crashlog_instance_id"),
+        Index(value = ["crashTime"], name = "index_crashlog_crash_time"),
+        Index(value = ["isResolved"], name = "index_crashlog_resolved")
     ]
 )
 data class CrashLogEntity(

@@ -2,6 +2,7 @@ package com.advancedvirtualspace.data.dao
 
 import androidx.room.*
 import com.advancedvirtualspace.data.entity.CrashLogEntity
+import com.advancedvirtualspace.data.entity.CrashType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -13,7 +14,7 @@ interface CrashLogDao {
     fun getCrashLogsByInstanceId(instanceId: String): Flow<List<CrashLogEntity>>
 
     @Query("SELECT * FROM crash_logs WHERE crashType = :crashType ORDER BY crashTime DESC")
-    fun getCrashLogsByType(crashType: CrashLogEntity.CrashType): Flow<List<CrashLogEntity>>
+    fun getCrashLogsByType(crashType: CrashType): Flow<List<CrashLogEntity>>
 
     @Query("SELECT * FROM crash_logs WHERE isResolved = :isResolved ORDER BY crashTime DESC")
     fun getUnresolvedCrashLogs(isResolved: Boolean): Flow<List<CrashLogEntity>>
@@ -52,5 +53,5 @@ interface CrashLogDao {
     fun getCrashLogsPaginated(limit: Int, offset: Int): Flow<List<CrashLogEntity>>
 
     @Query("SELECT * FROM crash_logs WHERE crashType = :crashType ORDER BY crashTime DESC LIMIT :limit OFFSET :offset")
-    fun getCrashLogsByTypePaginated(crashType: CrashLogEntity.CrashType, limit: Int, offset: Int): Flow<List<CrashLogEntity>>
+    fun getCrashLogsByTypePaginated(crashType: CrashType, limit: Int, offset: Int): Flow<List<CrashLogEntity>>
 }

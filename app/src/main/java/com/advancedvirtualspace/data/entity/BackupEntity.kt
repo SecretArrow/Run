@@ -8,8 +8,8 @@ import java.util.Date
 @Entity(
     tableName = "backups",
     indices = [
-        Index(value = ["instanceId"], name = "index_instance_id"),
-        Index(value = ["instanceId", "createdAt"], name = "index_instance_created")
+        Index(value = ["instanceId"], name = "index_backup_instance_id"),
+        Index(value = ["instanceId", "createdAt"], name = "index_backup_instance_created")
     ]
 )
 data class BackupEntity(

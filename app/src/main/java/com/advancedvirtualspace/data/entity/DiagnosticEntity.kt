@@ -8,9 +8,9 @@ import java.util.Date
 @Entity(
     tableName = "diagnostics",
     indices = [
-        Index(value = ["instanceId"], name = "index_instance_id"),
-        Index(value = ["diagnosticType"], name = "index_type"),
-        Index(value = ["createdAt"], name = "index_created_at")
+        Index(value = ["instanceId"], name = "index_diagnostic_instance_id"),
+        Index(value = ["diagnosticType"], name = "index_diagnostic_type"),
+        Index(value = ["createdAt"], name = "index_diagnostic_created_at")
     ]
 )
 data class DiagnosticEntity(

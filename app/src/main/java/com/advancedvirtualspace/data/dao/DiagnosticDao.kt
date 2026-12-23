@@ -2,6 +2,8 @@ package com.advancedvirtualspace.data.dao
 
 import androidx.room.*
 import com.advancedvirtualspace.data.entity.DiagnosticEntity
+import com.advancedvirtualspace.data.entity.DiagnosticStatus
+import com.advancedvirtualspace.data.entity.DiagnosticType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -13,10 +15,10 @@ interface DiagnosticDao {
     fun getDiagnosticsByInstanceId(instanceId: String): Flow<List<DiagnosticEntity>>
 
     @Query("SELECT * FROM diagnostics WHERE diagnosticType = :diagnosticType ORDER BY createdAt DESC")
-    fun getDiagnosticsByType(diagnosticType: DiagnosticEntity.DiagnosticType): Flow<List<DiagnosticEntity>>
+    fun getDiagnosticsByType(diagnosticType: DiagnosticType): Flow<List<DiagnosticEntity>>
 
     @Query("SELECT * FROM diagnostics WHERE status = :status ORDER BY createdAt DESC")
-    fun getDiagnosticsByStatus(status: DiagnosticEntity.DiagnosticStatus): Flow<List<DiagnosticEntity>>
+    fun getDiagnosticsByStatus(status: DiagnosticStatus): Flow<List<DiagnosticEntity>>
 
     @Query("SELECT * FROM diagnostics WHERE createdAt >= :startTime AND createdAt <= :endTime ORDER BY createdAt DESC")
     fun getDiagnosticsByTimeRange(startTime: Long, endTime: Long): Flow<List<DiagnosticEntity>>
@@ -37,7 +39,7 @@ interface DiagnosticDao {
     suspend fun getDiagnosticCountByInstanceId(instanceId: String): Int
 
     @Query("SELECT COUNT(*) FROM diagnostics WHERE status = :status")
-    suspend fun getDiagnosticCountByStatus(status: DiagnosticEntity.DiagnosticStatus): Int
+    suspend fun getDiagnosticCountByStatus(status: DiagnosticStatus): Int
 
     @Query("SELECT * FROM diagnostics WHERE id = :id")
     suspend fun getDiagnosticById(id: Long): DiagnosticEntity?
@@ -49,5 +51,5 @@ interface DiagnosticDao {
     fun getDiagnosticsPaginated(limit: Int, offset: Int): Flow<List<DiagnosticEntity>>
 
     @Query("SELECT * FROM diagnostics WHERE diagnosticType = :diagnosticType ORDER BY createdAt DESC LIMIT :limit OFFSET :offset")
-    fun getDiagnosticsByTypePaginated(diagnosticType: DiagnosticEntity.DiagnosticType, limit: Int, offset: Int): Flow<List<DiagnosticEntity>>
+    fun getDiagnosticsByTypePaginated(diagnosticType: DiagnosticType, limit: Int, offset: Int): Flow<List<DiagnosticEntity>>
 }
