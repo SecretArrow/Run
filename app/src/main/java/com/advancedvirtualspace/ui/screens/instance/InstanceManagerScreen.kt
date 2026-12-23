@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.advancedvirtualspace.data.database.InstanceState
 import com.advancedvirtualspace.data.entity.InstanceEntity
 import com.advancedvirtualspace.ui.viewmodel.InstanceAction
@@ -33,7 +33,7 @@ import java.util.Locale
 fun InstanceManagerScreen(
     appId: String,
     onNavigateBack: () -> Unit,
-    viewModel: InstanceManagerViewModel = viewModel()
+    viewModel: InstanceManagerViewModel = hiltViewModel()
 ) {
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()

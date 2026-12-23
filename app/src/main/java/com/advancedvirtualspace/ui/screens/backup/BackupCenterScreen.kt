@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.advancedvirtualspace.data.entity.BackupEntity
 import com.advancedvirtualspace.ui.viewmodel.BackupAction
 import com.advancedvirtualspace.ui.viewmodel.BackupViewModel
@@ -31,7 +31,7 @@ import java.util.Locale
 @Composable
 fun BackupCenterScreen(
     onNavigateBack: () -> Unit,
-    viewModel: BackupViewModel = viewModel()
+    viewModel: BackupViewModel = hiltViewModel()
 ) {
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()

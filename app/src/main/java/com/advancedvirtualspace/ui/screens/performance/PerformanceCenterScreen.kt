@@ -22,14 +22,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.advancedvirtualspace.ui.viewmodel.PerformanceViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PerformanceCenterScreen(
     onNavigateBack: () -> Unit,
-    viewModel: PerformanceViewModel = viewModel()
+    viewModel: PerformanceViewModel = hiltViewModel()
 ) {
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()

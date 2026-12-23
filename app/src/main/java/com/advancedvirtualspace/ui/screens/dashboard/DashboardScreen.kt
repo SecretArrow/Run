@@ -22,7 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.advancedvirtualspace.ui.viewmodel.DashboardViewModel
 import java.text.NumberFormat
 import java.util.Locale
@@ -49,7 +49,7 @@ fun DashboardScreen(
     onNavigateToBackup: () -> Unit,
     onNavigateToPerformance: () -> Unit,
     onNavigateToDiagnostics: () -> Unit,
-    viewModel: DashboardViewModel = viewModel()
+    viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()

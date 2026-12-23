@@ -14,7 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.advancedvirtualspace.ui.viewmodel.BackendStatus
 import com.advancedvirtualspace.ui.viewmodel.CompatibilityStatus
 import com.advancedvirtualspace.ui.viewmodel.SettingsViewModel
@@ -25,7 +25,7 @@ import java.util.Locale
 @Composable
 fun VirtualizationSettingsScreen(
     onNavigateBack: () -> Unit,
-    viewModel: SettingsViewModel = viewModel()
+    viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val isInitialized by viewModel.isInitialized.collectAsState()
     val backendStatus by viewModel.backendStatus.collectAsState()

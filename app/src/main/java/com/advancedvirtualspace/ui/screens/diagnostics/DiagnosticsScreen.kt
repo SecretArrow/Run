@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.advancedvirtualspace.ui.viewmodel.DiagnosticItem
 import com.advancedvirtualspace.ui.viewmodel.DiagnosticsViewModel
 
@@ -25,7 +25,7 @@ import com.advancedvirtualspace.ui.viewmodel.DiagnosticsViewModel
 @Composable
 fun DiagnosticsScreen(
     onNavigateBack: () -> Unit,
-    viewModel: DiagnosticsViewModel = viewModel()
+    viewModel: DiagnosticsViewModel = hiltViewModel()
 ) {
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
