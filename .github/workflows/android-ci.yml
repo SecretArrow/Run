@@ -87,6 +87,9 @@ jobs:
   instrumented:
     name: Instrumented Tests
     runs-on: ubuntu-latest
+    env:
+      # Runners without /dev/kvm require forced TCG software emulation
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -103,10 +106,11 @@ jobs:
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 30
           arch: x86_64
-          target: google_apis
           script: ./gradlew connectedDebugAndroidTest --stacktrace
+          emulator-boot-timeout: 1800
+          cores: 2
 
       - name: Upload instrumented test results
         if: always()
