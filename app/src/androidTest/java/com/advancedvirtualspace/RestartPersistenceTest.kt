@@ -108,7 +108,8 @@ class RestartPersistenceTest {
                     "phaseOne_writeState has not produced state yet",
                 false
             )
-            return
+            // Assume.assumeTrue(false) throws AssumptionSkippedException —
+            // no explicit return is possible or needed in this lambda.
         }
 
         val state = JSONObject(stateFile.readText())
