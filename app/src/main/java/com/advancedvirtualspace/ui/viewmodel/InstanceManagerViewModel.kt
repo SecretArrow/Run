@@ -406,7 +406,7 @@ class InstanceManagerViewModel @Inject constructor(
                 isWorking.value = false
                 throw e
             } catch (t: Throwable) {
-                Result.failure(t)
+                Result.failure<Any>(t)
             }
             isWorking.value = false
             result.fold(
