@@ -175,8 +175,7 @@ class RestartPersistenceTest {
 
     private fun copyProbeApk(): File {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val dest = File(instrumentation.context.cacheDir, "probe.apk")
-        // getCacheDir() does not guarantee the directory exists.
+        val dest = File(instrumentation.targetContext.cacheDir, "probe.apk")
         dest.parentFile?.mkdirs()
         instrumentation.context.assets.open(PROBE_ASSET).use { input ->
             dest.outputStream().use { output -> input.copyTo(output) }

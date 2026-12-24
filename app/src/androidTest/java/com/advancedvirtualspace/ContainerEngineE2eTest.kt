@@ -390,12 +390,13 @@ class ContainerEngineE2eTest {
 
     @Test
     fun unsupportedApp_isHonest() = runBlocking {
+        // The instrumentation package's data dir is not reliably created on
+        // all images — use the TARGET app's cache dir (guaranteed: the app
+        // is running under test).
         val bogus = File(
-            InstrumentationRegistry.getInstrumentation().context.cacheDir,
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
             "bogus-${System.currentTimeMillis()}.apk"
         )
-        // getCacheDir() does not guarantee the directory exists.
-        bogus.parentFile?.mkdirs()
         val rng = java.util.Random(0xC0FFEE)
         val bytes = ByteArray(8192)
         rng.nextBytes(bytes)
@@ -473,8 +474,9 @@ class ContainerEngineE2eTest {
     /** Copies the androidTest asset "probe.apk" into a cache file and returns it. */
     private fun copyProbeApk(): File {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val dest = File(instrumentation.context.cacheDir, "probe.apk")
-        // getCacheDir() does not guarantee the directory exists.
+        // Target context cache: the test package's own data dir is not
+        // reliably created on all images (mkdirs failed too — ENOENT).
+        val dest = File(instrumentation.targetContext.cacheDir, "probe.apk")
         dest.parentFile?.mkdirs()
         instrumentation.context.assets.open(PROBE_ASSET).use { input ->
             dest.outputStream().use { output -> input.copyTo(output) }
