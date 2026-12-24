@@ -145,26 +145,21 @@ jobs:
           emulator-boot-timeout: 1800
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -no-audio"
           script: |
+            # This action executes the script LINE BY LINE: no multi-line
+            # continuations and no variables carried across lines. A failing
+            # line stops the script and fails the step.
+            #
             # A 4GB gradle daemon + the TCG emulator exceed the runner's RAM —
             # the OOM killer shoots the emulator ("No compatible devices
             # connected"). The build is fully pre-built, so a small heap is
             # enough; cap the daemon while the emulator is alive.
-            ./gradlew connectedDebugAndroidTest --stacktrace \
-              -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8" \
-              -Dkotlin.daemon.jvmargs="-Xmx1024m"
+            ./gradlew connectedDebugAndroidTest --stacktrace "-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8" "-Dkotlin.daemon.jvmargs=-Xmx1024m"
 
             echo "== Two-phase REAL process-restart persistence run =="
-            PHASE_ONE_STATUS=0
-            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseOne_writeState com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner || PHASE_ONE_STATUS=$?
+            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseOne_writeState com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner
             adb shell am force-stop com.advancedvirtualspace
             sleep 3
-            PHASE_TWO_STATUS=0
-            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseTwo_verifyAfterRestart com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner || PHASE_TWO_STATUS=$?
-            echo "phaseOne exit=$PHASE_ONE_STATUS phaseTwo exit=$PHASE_TWO_STATUS"
-            if [ "$PHASE_ONE_STATUS" -ne 0 ] || [ "$PHASE_TWO_STATUS" -ne 0 ]; then
-              echo "Restart persistence verification FAILED"
-              exit 1
-            fi
+            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseTwo_verifyAfterRestart com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner
             echo "Restart persistence verification PASSED"
 
       - name: Upload instrumented test results
