@@ -92,7 +92,6 @@ object LoadedApkInjector {
         appInfo.publicSourceDir = baseApk
         appInfo.dataDir = dataDir.absolutePath
         appInfo.deviceProtectedDataDir = File(dataDir, "device_protected").absolutePath
-        appInfo.credentialProtectedDataDir = dataDir.absolutePath
         appInfo.nativeLibraryDir = nativeDir.absolutePath
         if (apkPaths.size > 1) {
             val splits = apkPaths.drop(1).toTypedArray()

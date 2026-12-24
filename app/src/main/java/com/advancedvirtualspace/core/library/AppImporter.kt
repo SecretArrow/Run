@@ -191,7 +191,7 @@ class AppImporter @Inject constructor(
         )
         appRepository.saveApp(entity)
         EngineLog.i(TAG, "Imported ${parsed.packageName} v${parsed.versionName ?: "?"} (${registered.abis})")
-        Result.success(entity)
+        return Result.success(entity)
     }
 
     private fun listRel(dir: File): List<String> =

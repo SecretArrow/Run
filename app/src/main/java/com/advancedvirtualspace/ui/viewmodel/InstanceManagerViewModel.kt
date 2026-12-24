@@ -15,7 +15,7 @@ import com.advancedvirtualspace.data.database.InstanceState
 import com.advancedvirtualspace.data.entity.AppEntity
 import com.advancedvirtualspace.data.entity.DiagnosticEntity
 import com.advancedvirtualspace.data.entity.InstanceEntity
-import com.advancedvirtualspace.virtualization.model.BackupHandle
+import com.advancedvirtualspace.core.backup.BackupHandle
 import com.advancedvirtualspace.virtualization.model.CompatReport
 import com.advancedvirtualspace.virtualization.model.EngineCapabilities
 import com.advancedvirtualspace.virtualization.model.LaunchOutcome
@@ -400,7 +400,7 @@ class InstanceManagerViewModel @Inject constructor(
         if (isWorking.value) return
         viewModelScope.launch {
             isWorking.value = true
-            val result = try {
+            val result: Result<*> = try {
                 operation()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 isWorking.value = false

@@ -71,7 +71,8 @@ class ApkInspector @Inject constructor(
      * feature and config splits are otherwise taken as-is. Returns null for
      * empty, inconsistent or unverifiable sets.
      */
-    fun parseSet(files: List<File>): ParsedApk? = try {
+    fun parseSet(files: List<File>): ParsedApk? {
+        return try {
         if (files.isEmpty()) {
             EngineLog.w(TAG, "parseSet: empty set")
             null
@@ -126,6 +127,7 @@ class ApkInspector @Inject constructor(
         EngineLog.e(TAG, "parseSet failed (${files.size} files)", t)
         null
     }
+    }
 
     /**
      * Framework view of one APK: activities, services, receivers, providers
@@ -145,12 +147,13 @@ class ApkInspector @Inject constructor(
                 PackageManager.GET_PERMISSIONS or
                 PackageManager.GET_DISABLED_COMPONENTS
         )
-        if (info == null || info.applicationInfo == null) {
+        val appInfo = info?.applicationInfo
+        if (info == null || appInfo == null) {
             EngineLog.w(TAG, "parsePackageInfo: not a valid APK: $apk")
             null
         } else {
-            info.applicationInfo.sourceDir = apk.absolutePath
-            info.applicationInfo.publicSourceDir = apk.absolutePath
+            appInfo.sourceDir = apk.absolutePath
+            appInfo.publicSourceDir = apk.absolutePath
             info
         }
     } catch (t: Throwable) {

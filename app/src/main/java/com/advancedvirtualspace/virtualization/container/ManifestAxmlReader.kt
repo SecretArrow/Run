@@ -54,7 +54,7 @@ object ManifestAxmlReader {
     fun parse(input: InputStream): ParsedManifest {
         val bytes = input.readBytes()
         if (bytes.size < 8) throw EOFException("manifest too small")
-        val dis = DataInputStream(bytes.inputStream())
+        var dis = DataInputStream(bytes.inputStream())
 
         // File header: ResChunk_header{u16 type=0x0003, u16 headerSize, u32 size}
         dis.skipBytes(2)

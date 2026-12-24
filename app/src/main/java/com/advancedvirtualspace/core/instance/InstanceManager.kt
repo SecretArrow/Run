@@ -648,7 +648,7 @@ class InstanceManager @Inject constructor(
                 ?: return@withContext Result.failure(IllegalArgumentException("Unknown app $appId"))
             val parsed = runCatching { ParsedApk.fromJson(app.metadata ?: "") }.getOrNull()
                 ?: return@withContext Result.failure(IllegalStateException("App metadata missing"))
-            registry.resolveBackend().analyze(parsed)
+            Result.success(registry.resolveBackend().analyze(parsed))
         }
 
     /**
@@ -787,7 +787,7 @@ class InstanceManager @Inject constructor(
     private fun dirSize(dir: java.io.File): Long =
         dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
-    private fun defaultCloneName(base: String): String {
+    private suspend fun defaultCloneName(base: String): String {
         val existing = instanceRepository.getAllInstancesOnce()
         var i = existing.size + 1
         while (existing.any { it.displayName == "$base #$i" }) i++

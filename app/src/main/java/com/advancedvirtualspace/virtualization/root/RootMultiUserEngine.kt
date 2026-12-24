@@ -76,11 +76,8 @@ class RootMultiUserEngine @Inject constructor(
 
     override suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
         if (!shell.isRootAvailable()) return@withContext false
-        // The framework must support multiple users at all.
-        val supportsMultipleUsers =
-            context.getSystemService(UserManager::class.java)?.supportsMultipleUsers() == true
-        if (!supportsMultipleUsers) return@withContext false
-        // A pm that cannot list users cannot drive a per-user backend.
+        // A pm that cannot list users cannot drive a per-user backend — this
+        // also proves multi-user support better than any public API flag.
         listOsUsers() != null
     }
 
@@ -627,7 +624,7 @@ class RootMultiUserEngine @Inject constructor(
      * instance AND the user still exists on the device; a fresh profile is
      * created (and recorded) otherwise.
      */
-    private fun ensureUserProfile(uuid: String): Int {
+    private suspend fun ensureUserProfile(uuid: String): Int {
         val expected = expectedUserName(uuid)
         val existing = readUserRecord(uuid)
         if (existing != null && existing.userName == expected && existing.userId > 0) {
@@ -692,7 +689,7 @@ class RootMultiUserEngine @Inject constructor(
     }
 
     /** Single (base) APK: plain pm install with replace. */
-    private fun installSingleApk(apkPath: String, userId: Int) {
+    private suspend fun installSingleApk(apkPath: String, userId: Int) {
         runPm("pm install --user $userId -r ${shellQuote(apkPath)}", "pm install", INSTALL_TIMEOUT_MS)
     }
 
@@ -702,7 +699,7 @@ class RootMultiUserEngine @Inject constructor(
      * then install-commit. The base APK is detected by pm at commit time from
      * the staged manifests, so the write names are only labels.
      */
-    private fun installSplitSet(
+    private suspend fun installSplitSet(
         apk: ParsedApk,
         userId: Int,
         progress: (InstallProgress) -> Unit
@@ -726,14 +723,17 @@ class RootMultiUserEngine @Inject constructor(
             runPm("pm install-commit $sessionId", "pm install-commit", INSTALL_TIMEOUT_MS)
         } catch (t: Throwable) {
             // Never leak the session on failure — abandon it best-effort.
-            runCatching { shell.exec("pm install-abandon $sessionId", LIST_TIMEOUT_MS) }
-                .onFailure { EngineLog.w(TAG, "install-abandon of session $sessionId failed") }
+            try {
+                shell.exec("pm install-abandon $sessionId", LIST_TIMEOUT_MS)
+            } catch (inner: Throwable) {
+                EngineLog.w(TAG, "install-abandon of session $sessionId failed", inner)
+            }
             throw t
         }
     }
 
     /** Runs a pm command; success requires exit 0 AND "Success" in stdout. */
-    private fun runPm(command: String, what: String, timeoutMs: Long): RootResult {
+    private suspend fun runPm(command: String, what: String, timeoutMs: Long): RootResult {
         val r = shell.exec(command, timeoutMs)
         if (!r.success || !isPmSuccess(r.stdout)) {
             throw IllegalStateException("$what failed: ${errorTail(r)}")
@@ -765,7 +765,7 @@ class RootMultiUserEngine @Inject constructor(
      * command failed or printed nothing parseable (caller decides whether
      * that is "unavailable" or "cannot verify").
      */
-    private fun listOsUsers(): Map<Int, String>? {
+    private suspend fun listOsUsers(): Map<Int, String>? {
         val r = shell.exec("pm list users", LIST_TIMEOUT_MS)
         if (!r.success) return null
         val users = HashMap<Int, String>()
@@ -780,7 +780,7 @@ class RootMultiUserEngine @Inject constructor(
      * Whether the package is installed for the given user via
      * `pm list packages --user N <pkg>`; null when the query itself failed.
      */
-    private fun isPackageInstalledForUser(userId: Int, packageName: String): Boolean? {
+    private suspend fun isPackageInstalledForUser(userId: Int, packageName: String): Boolean? {
         val r = shell.exec("pm list packages --user $userId $packageName", LIST_TIMEOUT_MS)
         if (!r.success) return null
         return r.stdout.lineSequence().map { it.trim() }.any { it == "package:$packageName" }
@@ -790,7 +790,7 @@ class RootMultiUserEngine @Inject constructor(
      * First pid of the package reported by pidof, or null when it runs
      * nowhere. Not user-scoped — see the class KDoc for the approximation.
      */
-    private fun pidOf(packageName: String): Int? {
+    private suspend fun pidOf(packageName: String): Int? {
         val r = shell.exec("pidof $packageName", PIDOF_TIMEOUT_MS)
         if (!r.success) return null
         return PID.find(r.stdout)?.value?.toIntOrNull()

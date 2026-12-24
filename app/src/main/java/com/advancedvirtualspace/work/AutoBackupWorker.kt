@@ -104,5 +104,6 @@ class AutoBackupWorker @AssistedInject constructor(
 
     companion object {
         const val UNIQUE_NAME = "avs_auto_backup"
+        private const val TAG = "AutoBackupWorker"
     }
 }

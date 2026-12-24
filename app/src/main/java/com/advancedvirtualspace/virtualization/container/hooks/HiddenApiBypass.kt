@@ -28,10 +28,11 @@ object HiddenApiBypass {
             success = try {
                 val forName = Class::class.java
                     .getDeclaredMethod("forName", String::class.java)
+                val classArrayParam = arrayOf<Class<*>>()::class.java
                 val getDeclaredMethod = Class::class.java.getDeclaredMethod(
                     "getDeclaredMethod",
                     String::class.java,
-                    Array<Class<*>>::class.java
+                    classArrayParam
                 )
 
                 val vmRuntimeClass = forName.invoke(null, "dalvik.system.VMRuntime") as Class<*>
@@ -41,7 +42,7 @@ object HiddenApiBypass {
                 val setHiddenApiExemptions = getDeclaredMethod.invoke(
                     vmRuntimeClass,
                     "setHiddenApiExemptions",
-                    arrayOf(Array<String>::class.java)
+                    arrayOf(arrayOf<String>()::class.java)
                 ) as java.lang.reflect.Method
 
                 val vmRuntime = getRuntime.invoke(null)

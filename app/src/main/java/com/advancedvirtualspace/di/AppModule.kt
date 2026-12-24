@@ -8,6 +8,9 @@ import com.advancedvirtualspace.core.storage.FileInstanceStorage
 import com.advancedvirtualspace.core.storage.InstanceStorage
 import com.advancedvirtualspace.data.dao.AppDao
 import com.advancedvirtualspace.data.dao.BackupDao
+import com.advancedvirtualspace.data.dao.InstanceDao
+import com.advancedvirtualspace.data.dao.InstanceDao
+import com.advancedvirtualspace.data.dao.InstanceDao
 import com.advancedvirtualspace.data.repository.AppRepository
 import com.advancedvirtualspace.data.repository.BackupRepository
 import com.advancedvirtualspace.data.repository.InstanceRepository
