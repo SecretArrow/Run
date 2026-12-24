@@ -394,6 +394,8 @@ class ContainerEngineE2eTest {
             InstrumentationRegistry.getInstrumentation().context.cacheDir,
             "bogus-${System.currentTimeMillis()}.apk"
         )
+        // getCacheDir() does not guarantee the directory exists.
+        bogus.parentFile?.mkdirs()
         val rng = java.util.Random(0xC0FFEE)
         val bytes = ByteArray(8192)
         rng.nextBytes(bytes)
@@ -472,6 +474,8 @@ class ContainerEngineE2eTest {
     private fun copyProbeApk(): File {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val dest = File(instrumentation.context.cacheDir, "probe.apk")
+        // getCacheDir() does not guarantee the directory exists.
+        dest.parentFile?.mkdirs()
         instrumentation.context.assets.open(PROBE_ASSET).use { input ->
             dest.outputStream().use { output -> input.copyTo(output) }
         }
