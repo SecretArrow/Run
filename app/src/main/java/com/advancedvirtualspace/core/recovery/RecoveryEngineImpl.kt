@@ -410,7 +410,10 @@ class RecoveryEngineImpl @Inject constructor(
         var allRolledForward = true
 
         for (journal in journals) {
-            val row = runCatching { instanceDao.getInstanceById(uuid) }.getOrNull()
+            // A failed read must NOT be interpreted as a missing row —
+            // that would misclassify valid data. Let it propagate to the
+            // outer handler which records a problem and touches nothing.
+            val row = instanceDao.getInstanceById(uuid)
             val displayName = row?.displayName ?: ""
             val hasBaseApk = File(storage.apkDir(uuid), "base.apk").isFile
             val allStepsDone = journal.completedSteps.containsAll(journal.steps)
@@ -459,16 +462,29 @@ class RecoveryEngineImpl @Inject constructor(
                         RecoveryAction.ROLLED_BACK
                     }
                 } else {
-                    if (problem == null) {
-                        problem = "interrupted '${journal.operation}' left a complete tree without a DB row: $uuid"
+                    // Complete tree (meta.json + base.apk) with a lost DB row:
+                    // rebuild the row from meta.json — valid data is never
+                    // sidelined or deleted over bookkeeping loss.
+                    if (rebuildRowFromMeta(uuid)) {
+                        record(
+                            uuid, displayName, trigger,
+                            RecoveryAction.ROLLED_FORWARD, OUTCOME_OK, true,
+                            "torn '${journal.operation}' journal; tree complete; " +
+                                "DB row rebuilt from meta.json"
+                        )
+                        RecoveryAction.ROLLED_FORWARD
+                    } else {
+                        if (problem == null) {
+                            problem = "interrupted '${journal.operation}' left a complete tree without a DB row or readable meta: $uuid"
+                        }
+                        record(
+                            uuid, displayName, trigger,
+                            RecoveryAction.MARKED_DEGRADED, OUTCOME_PARTIAL, true,
+                            "torn '${journal.operation}' journal; tree complete but unregistered and meta unreadable; " +
+                                "manual repair recommended"
+                        )
+                        RecoveryAction.MARKED_DEGRADED
                     }
-                    record(
-                        uuid, displayName, trigger,
-                        RecoveryAction.MARKED_DEGRADED, OUTCOME_PARTIAL, true,
-                        "torn '${journal.operation}' journal; tree complete but unregistered; " +
-                            "manual repair recommended"
-                    )
-                    RecoveryAction.MARKED_DEGRADED
                 }
             } else {
                 if (hasBaseApk) {
@@ -592,6 +608,40 @@ class RecoveryEngineImpl @Inject constructor(
     } catch (t: Throwable) {
         EngineLog.e(TAG, "backup query failed for $uuid", t)
         null
+    }
+
+    /**
+     * Rebuilds a lost DB row for [uuid] from its meta.json (the same
+     * construction InstanceManager uses when restoring from trash).
+     * Returns false when meta is missing/unreadable or the insert fails —
+     * the caller then degrades honestly instead.
+     */
+    private suspend fun rebuildRowFromMeta(uuid: String): Boolean {
+        val meta = runCatching { storage.readInstanceMeta(uuid) }.getOrNull()
+            ?: return false
+        return try {
+            instanceDao.insertInstance(
+                InstanceEntity(
+                    instanceId = uuid,
+                    appId = meta.packageName,
+                    appName = meta.packageName,
+                    displayName = meta.displayName,
+                    state = InstanceState.IDLE,
+                    storageUsed = storage.usedBytes(uuid),
+                    createdAt = Date(meta.createdAtMs),
+                    lastModified = Date(),
+                    backendId = meta.backendId,
+                    healthState = "OK",
+                    appVersionCode = meta.versionCode,
+                    appVersionName = meta.versionName
+                )
+            )
+            EngineLog.i(TAG, "rebuilt DB row for $uuid from meta.json")
+            true
+        } catch (t: Throwable) {
+            EngineLog.e(TAG, "row rebuild failed for $uuid", t)
+            false
+        }
     }
 
     /**
