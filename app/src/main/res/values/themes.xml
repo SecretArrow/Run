@@ -5,4 +5,14 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@android:color/white</item>
     </style>
+
+    <!-- Invisible theme for the engine's stub launch activity: it is never
+         meant to be seen; the launch pipeline swaps in the real plugin
+         activity before this window can draw anything. -->
+    <style name="Theme.AVS.Stub" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

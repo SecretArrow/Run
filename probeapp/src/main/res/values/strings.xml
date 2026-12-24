@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="probe_app_name">AVS Engine Probe</string>
+    <string name="probe_identity_token">probe-resource-ok</string>
+</resources>

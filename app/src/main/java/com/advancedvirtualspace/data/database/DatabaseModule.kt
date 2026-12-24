@@ -7,6 +7,7 @@ import com.advancedvirtualspace.data.dao.AppDao
 import com.advancedvirtualspace.data.dao.BackupDao
 import com.advancedvirtualspace.data.dao.CrashLogDao
 import com.advancedvirtualspace.data.dao.DiagnosticDao
+import com.advancedvirtualspace.data.dao.RecoveryDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -18,8 +19,6 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
-    private const val DATABASE_NAME = "virtual_space_database"
-
     @Provides
     @Singleton
     fun provideVirtualSpaceDatabase(
@@ -28,9 +27,9 @@ object DatabaseModule {
         return Room.databaseBuilder(
             context,
             VirtualSpaceDatabase::class.java,
-            DATABASE_NAME
+            VirtualSpaceDatabase.DATABASE_NAME
         )
-            .fallbackToDestructiveMigration()
+            .addMigrations(*VirtualSpaceDatabase.ALL_MIGRATIONS)
             .build()
     }
 
@@ -57,5 +56,10 @@ object DatabaseModule {
     @Provides
     fun provideDiagnosticDao(database: VirtualSpaceDatabase): DiagnosticDao {
         return database.diagnosticDao()
+    }
+
+    @Provides
+    fun provideRecoveryDao(database: VirtualSpaceDatabase): RecoveryDao {
+        return database.recoveryDao()
     }
 }

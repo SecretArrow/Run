@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Advanced Virtual Space</string>
+
+    <!-- Backup / recovery system notifications -->
+    <string name="channel_backup_name">Backups</string>
+    <string name="channel_backup_desc">Results of instance backups and restores</string>
+    <string name="channel_recovery_name">Recovery</string>
+    <string name="channel_recovery_desc">Crash and startup recovery results</string>
+    <string name="notif_backup_done_title">Backup finished</string>
+    <string name="notif_backup_failed_title">Backup failed</string>
+    <string name="notif_recovery_title">Recovery finished</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.advancedvirtualspace.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.Index
@@ -17,26 +18,44 @@ import java.util.Date
 data class InstanceEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
-    
-    val instanceId: String, // UUID for this instance
-    val appId: String, // Package name of the original app
+
+    /** Permanent UUID of this instance — never changes. */
+    val instanceId: String,
+
+    /** Package name of the virtualized app. */
+    val appId: String,
     val appName: String,
     val appIcon: String? = null,
     val displayName: String,
-    
+
     val state: InstanceState = InstanceState.IDLE,
-    
-    val storageUsed: Long = 0, // in bytes
-    val ramUsage: Long = 0, // in bytes
-    
+
+    val storageUsed: Long = 0,
+    val ramUsage: Long = 0,
+
     val createdAt: Date = Date(),
     val lastModified: Date = Date(),
-    
+
     val isRootMode: Boolean = false,
     val isBackupAvailable: Boolean = false,
     val backupVersion: String? = null,
-    
-    val configuration: String? = null, // JSON string of instance config
-    val metadata: String? = null // JSON string of custom metadata
-    
+
+    val configuration: String? = null,
+    val metadata: String? = null,
+
+    // --- v2 columns (added by MIGRATION_1_2) ---
+
+    /** Virtualization backend used by this instance (BackendIds). */
+    @ColumnInfo(defaultValue = "container")
+    val backendId: String = "container",
+
+    /** OK / WARN / ERROR / UNKNOWN. */
+    @ColumnInfo(defaultValue = "UNKNOWN")
+    val healthState: String = "UNKNOWN",
+
+    val lastError: String? = null,
+
+    val appVersionCode: Long? = 0L,
+
+    val appVersionName: String? = null
 )

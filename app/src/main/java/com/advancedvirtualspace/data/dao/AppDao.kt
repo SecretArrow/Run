@@ -12,6 +12,9 @@ interface AppDao {
     @Query("SELECT * FROM apps WHERE packageName = :packageName")
     suspend fun getAppByPackageName(packageName: String): AppEntity?
 
+    @Query("SELECT * FROM apps WHERE id = :id")
+    suspend fun getAppById(id: Long): AppEntity?
+
     @Query("SELECT * FROM apps WHERE appName LIKE '%' || :query || '%' ORDER BY appName")
     fun searchApps(query: String): Flow<List<AppEntity>>
 

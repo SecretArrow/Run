@@ -1,0 +1,167 @@
+package com.advancedvirtualspace.virtualization.container.hooks
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.os.Process
+import com.advancedvirtualspace.core.util.EngineLog
+import com.advancedvirtualspace.virtualization.model.InstanceSpec
+import dalvik.system.DexClassLoader
+import java.io.File
+
+/**
+ * Injects a plugin-loaded [android.app.LoadedApk] into the running
+ * ActivityThread for one instance.
+ *
+ * This is the core of the non-root container backend: after injection, any
+ * activity launch for the plugin package resolves through our injected
+ * ApplicationInfo (with the instance-scoped dataDir) and class loader (built
+ * from the instance's own APK copy), so the plugin runs inside our process
+ * with its data directory, odex and native libs fully separated per instance.
+ *
+ * Reflection is limited to framework APIs that are stable across our
+ * supported range (29..35) and guarded: every failure leaves the host
+ * untouched.
+ */
+object LoadedApkInjector {
+
+    /** Injected runtime for one instance package. */
+    data class InjectedRuntime(
+        val uuid: String,
+        val packageName: String,
+        val appInfo: ApplicationInfo,
+        val classLoader: ClassLoader,
+        /** Strong reference to the injected LoadedApk (the cache holds weak refs). */
+        val loadedApk: Any
+    )
+
+    /**
+     * @param packageInfo parsed PackageInfo of the instance's own base APK
+     * @param apkPaths base APK + splits inside instance storage
+     */
+    fun inject(
+        hostContext: Context,
+        spec: InstanceSpec,
+        packageInfo: PackageInfo,
+        apkPaths: List<String>,
+        dataDir: File,
+        nativeDir: File,
+        odexDir: File
+    ): InjectedRuntime? {
+        if (!HiddenApiBypass.exemptAll()) return null
+        if (spec.packageName == hostContext.packageName) {
+            EngineLog.w("LoadedApkInjector", "Refusing to inject host package itself")
+            return null
+        }
+        return try {
+            injectOrThrow(hostContext, spec, packageInfo, apkPaths, dataDir, nativeDir, odexDir)
+        } catch (t: Throwable) {
+            EngineLog.e("LoadedApkInjector", "Injection failed for ${spec.packageName}", t)
+            null
+        }
+    }
+
+    @Throws(Throwable::class)
+    private fun injectOrThrow(
+        hostContext: Context,
+        spec: InstanceSpec,
+        packageInfo: PackageInfo,
+        apkPaths: List<String>,
+        dataDir: File,
+        nativeDir: File,
+        odexDir: File
+    ): InjectedRuntime? {
+        val baseApk = apkPaths.firstOrNull()
+            ?: throw IllegalArgumentException("no APK paths for ${spec.packageName}")
+
+        dataDir.mkdirs()
+        File(dataDir, "files").mkdirs()
+        File(dataDir, "device_protected").mkdirs()
+        odexDir.mkdirs()
+        nativeDir.mkdirs()
+
+        // Copy the parsed archive ApplicationInfo and redirect it into this
+        // instance's tree.
+        val parsedAppInfo = packageInfo.applicationInfo
+            ?: throw IllegalStateException("PackageInfo has no applicationInfo")
+        val appInfo = ApplicationInfo(parsedAppInfo)
+        appInfo.packageName = spec.packageName
+        appInfo.processName = spec.packageName
+        appInfo.uid = Process.myUid()
+        appInfo.sourceDir = baseApk
+        appInfo.publicSourceDir = baseApk
+        appInfo.dataDir = dataDir.absolutePath
+        appInfo.deviceProtectedDataDir = File(dataDir, "device_protected").absolutePath
+        appInfo.credentialProtectedDataDir = dataDir.absolutePath
+        appInfo.nativeLibraryDir = nativeDir.absolutePath
+        if (apkPaths.size > 1) {
+            val splits = apkPaths.drop(1).toTypedArray()
+            appInfo.splitSourceDirs = splits
+            appInfo.splitPublicSourceDirs = splits
+        }
+        appInfo.enabled = true
+
+        val activityThreadClass = Class.forName("android.app.ActivityThread")
+        val current = activityThreadClass
+            .getDeclaredMethod("currentActivityThread")
+            .apply { isAccessible = true }
+            .invoke(null)
+
+        val compatInfoClass = Class.forName("android.content.res.CompatibilityInfo")
+        val defaultCompat = compatInfoClass
+            .getDeclaredField("DEFAULT_COMPATIBILITY_INFO")
+            .apply { isAccessible = true }
+            .get(null)
+
+        val getPackageInfoNoCheck = activityThreadClass.getDeclaredMethod(
+            "getPackageInfoNoCheck",
+            ApplicationInfo::class.java,
+            compatInfoClass
+        ).apply { isAccessible = true }
+
+        val loadedApk = getPackageInfoNoCheck.invoke(current, appInfo, defaultCompat)
+            ?: throw IllegalStateException("getPackageInfoNoCheck returned null")
+
+        // Our own class loader: instance APKs first, boot classpath as parent,
+        // so plugin classes never leak into (or from) the host.
+        val parentLoader = hostContext.classLoader.parent
+        val dexPath = apkPaths.joinToString(File.pathSeparator)
+        val classLoader = DexClassLoader(
+            dexPath,
+            odexDir.absolutePath,
+            nativeDir.absolutePath,
+            parentLoader
+        )
+
+        val loadedApkClass = loadedApk.javaClass
+        val loaderField = loadedApkClass.getDeclaredField("mClassLoader")
+            .apply { isAccessible = true }
+        loaderField.set(loadedApk, classLoader)
+
+        // Register in the ActivityThread caches so activity creation for
+        // this package picks up our instance-scoped LoadedApk.
+        val packagesField = activityThreadClass.getDeclaredField("mPackages")
+            .apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val packages = packagesField.get(current) as MutableMap<String, Any>
+        packages[spec.packageName] = loadedApk
+
+        val resPackagesField = activityThreadClass.getDeclaredField("mResourcePackages")
+            .apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val resPackages = resPackagesField.get(current) as MutableMap<String, Any>
+        resPackages[spec.packageName] = loadedApk
+
+        EngineLog.i(
+            "LoadedApkInjector",
+            "Injected LoadedApk for ${spec.packageName} (instance ${spec.uuid}, dataDir=${dataDir.name})"
+        )
+        return InjectedRuntime(
+            uuid = spec.uuid,
+            packageName = spec.packageName,
+            appInfo = appInfo,
+            classLoader = classLoader,
+            loadedApk = loadedApk
+        )
+    }
+}

@@ -1,57 +1,66 @@
 package com.advancedvirtualspace.virtualization
 
-import android.content.Context
-import android.content.pm.PackageManager
-import com.advancedvirtualspace.data.database.InstanceState
-import java.util.UUID
+import com.advancedvirtualspace.virtualization.model.EngineCapabilities
+import com.advancedvirtualspace.virtualization.model.InstallProgress
+import com.advancedvirtualspace.virtualization.model.InstanceSpec
+import com.advancedvirtualspace.virtualization.model.LaunchOptions
+import com.advancedvirtualspace.virtualization.model.LaunchOutcome
+import com.advancedvirtualspace.virtualization.model.ParsedApk
 
+/**
+ * A virtualization backend that can install APKs into instances, run them and
+ * tear them down again. Implementations must be honest: a method may only
+ * report success when the requested operation actually happened.
+ *
+ * Engines are stateless between calls — all durable state lives in the
+ * instance storage tree (see [com.advancedvirtualspace.core.storage.InstanceStorage])
+ * and the Room database, never in engine fields.
+ */
 interface VirtualizationEngine {
-    suspend fun initialize(context: Context): Result<Unit>
-    suspend fun prepareAppForVirtualization(appId: String): Result<Unit>
-    suspend fun createInstance(appId: String, config: InstanceConfig): Result<InstanceInfo>
-    suspend fun launchInstance(instanceId: String): Result<Unit>
-    suspend fun stopInstance(instanceId: String): Result<Unit>
-    suspend fun deleteInstance(instanceId: String): Result<Unit>
-    suspend fun getInstanceState(instanceId: String): Result<InstanceState>
-    suspend fun checkCompatibility(appId: String): Result<CompatibilityReport>
-}
 
-data class InstanceConfig(
-    val displayName: String,
-    val isRootMode: Boolean = false,
-    val customConfiguration: Map<String, Any> = emptyMap()
-)
+    /** One of [com.advancedvirtualspace.virtualization.model.BackendIds]. */
+    val backendId: String
 
-data class InstanceInfo(
-    val instanceId: String,
-    val appId: String,
-    val displayName: String,
-    val state: InstanceState,
-    val storagePath: String,
-    val ramUsage: Long,
-    val createdAt: Long
-)
+    /** Human readable name for settings screens and diagnostics. */
+    val displayName: String
 
-data class CompatibilityReport(
-    val isSupported: Boolean,
-    val supportedFeatures: Set<Feature>,
-    val unsupportedFeatures: Set<Feature>,
-    val recommendedBackend: String,
-    val requirements: List<String>,
-    val warnings: List<String>
-)
+    /** Whether this backend can be used on the current device at all. */
+    suspend fun isAvailable(): Boolean
 
-enum class Feature {
-    BACKGROUND_SERVICE,
-    NOTIFICATIONS,
-    NETWORK_ACCESS,
-    CAMERA,
-    MICROPHONE,
-    LOCATION,
-    BLUETOOTH,
-    GOOGLE_PLAY_SERVICES,
-    WEBVIEW,
-    APP_UPDATES,
-    DATA_PERSISTENCE,
-    MULTI_INSTANCE
+    /** Full capability matrix of this backend on the current device. */
+    suspend fun capabilities(): EngineCapabilities
+
+    /**
+     * Installs the parsed APK (set) into the instance identified by
+     * [instance]. Must copy APKs and native libraries into the instance
+     * storage tree and never overwrite unrelated data. Engines that manage
+     * installation through the OS (root backend) should still stage files
+     * inside the instance storage for bookkeeping and backups.
+     */
+    suspend fun install(
+        apk: ParsedApk,
+        instance: InstanceSpec,
+        progress: (InstallProgress) -> Unit
+    ): Result<Unit>
+
+    /**
+     * Launches the instance. Returns a failed Result with a user-presentable
+     * message when the backend cannot run it — never fake success.
+     */
+    suspend fun launch(
+        instance: InstanceSpec,
+        options: LaunchOptions
+    ): Result<LaunchOutcome>
+
+    /** Stops the instance gracefully (finish activities, stop OS user work). */
+    suspend fun stop(instance: InstanceSpec, force: Boolean): Result<Unit>
+
+    /** Engine-level teardown after the storage tree has been handled. */
+    suspend fun uninstall(instance: InstanceSpec): Result<Unit>
+
+    /** Whether the instance currently has live activity/processes. */
+    suspend fun isRunning(instance: InstanceSpec): Boolean
+
+    /** Produces an honest compatibility report for the given APK. */
+    suspend fun analyze(apk: ParsedApk): com.advancedvirtualspace.virtualization.model.CompatReport
 }

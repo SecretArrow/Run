@@ -30,9 +30,9 @@ data class CrashLogEntity(
     val isResolved: Boolean = false,
     val resolutionAttempt: String? = null,
     val resolutionResult: String? = null,
-    
-    val stackTrace: String?,
-    
+
+    val stackTrace: String? = null,
+
     val metadata: String? = null // JSON string of crash metadata
 )
 

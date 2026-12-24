@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:label="@string/probe_app_name"
+        android:hasCode="true">
+
+        <!--
+          Execution probe used by instrumented E2E tests. The container engine
+          installs this APK like any third-party app and launches it; the
+          activity writes a marker file into the instance-scoped filesDir,
+          proving that the app really executed with the right data directory.
+          MAIN/LAUNCHER is declared so the engine exercises its standard
+          launcher-activity resolution path.
+        -->
+        <activity
+            android:name=".ProbeActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

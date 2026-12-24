@@ -2,84 +2,90 @@ package com.advancedvirtualspace.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.advancedvirtualspace.data.database.InstanceState
-import com.advancedvirtualspace.data.repository.AppRepository
-import com.advancedvirtualspace.data.repository.InstanceRepository
-import com.advancedvirtualspace.virtualization.VirtualizationEngine
+import com.advancedvirtualspace.core.instance.ActivityEntry
+import com.advancedvirtualspace.core.instance.DashboardCore
+import com.advancedvirtualspace.core.instance.InstanceManager
+import com.advancedvirtualspace.core.monitor.SystemMonitor
+import com.advancedvirtualspace.core.monitor.SystemResourceSnapshot
+import com.advancedvirtualspace.virtualization.model.EngineCapabilities
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+/**
+ * Dashboard aggregates: core totals from [InstanceManager.dashboardFlow],
+ * recent activities (5s poll), live resource usage (3s poll) and the
+ * backend capability list.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
-    private val instanceRepository: InstanceRepository,
-    private val appRepository: AppRepository,
-    private val virtualizationEngine: VirtualizationEngine
+    private val instanceManager: InstanceManager,
+    private val systemMonitor: SystemMonitor
 ) : ViewModel() {
 
-    private val _isLoading = MutableStateFlow(true)
-    val isLoading: StateFlow<Boolean> = _isLoading
+    private val refreshTick = MutableStateFlow(0L)
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    private val _totalApps = MutableStateFlow(0)
-    val totalApps: StateFlow<Int> = _totalApps
+    private val _capabilities = MutableStateFlow<List<EngineCapabilities>>(emptyList())
+    val capabilities: StateFlow<List<EngineCapabilities>> = _capabilities
 
-    private val _totalInstances = MutableStateFlow(0)
-    val totalInstances: StateFlow<Int> = _totalInstances
+    val dashboardCore: StateFlow<DashboardCore?> = instanceManager.dashboardFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _runningInstances = MutableStateFlow(0)
-    val runningInstances: StateFlow<Int> = _runningInstances
-
-    private val _availableStorage = MutableStateFlow(0L)
-    val availableStorage: StateFlow<Long> = _availableStorage
-
-    private val _usedStorage = MutableStateFlow(0L)
-    val usedStorage: StateFlow<Long> = _usedStorage
-
-    private val _totalRamUsage = MutableStateFlow(0L)
-    val totalRamUsage: StateFlow<Long> = _totalRamUsage
-
-    init {
-        loadDashboardData()
-    }
-
-    fun loadDashboardData() {
-        viewModelScope.launch {
-            try {
-                _isLoading.value = true
-                _error.value = null
-
-                _totalApps.value = appRepository.getAllApps().first().size
-
-                val instances = instanceRepository.getAllInstances().first()
-                _totalInstances.value = instances.size
-                _runningInstances.value = instances.count { it.state == InstanceState.RUNNING }
-
-                _usedStorage.value = instanceRepository.getTotalStorageUsed()
-                _totalRamUsage.value = instanceRepository.getTotalRamUsage()
-                _availableStorage.value = calculateAvailableStorage()
-
-                _isLoading.value = false
-            } catch (e: Exception) {
-                _error.value = e.message
-                _isLoading.value = false
-            }
+    private val activityTicker = flow {
+        while (true) {
+            emit(Unit)
+            delay(5_000)
         }
     }
 
-    private fun calculateAvailableStorage(): Long {
-        val runtime = Runtime.getRuntime()
-        return runtime.maxMemory()
+    val recentActivities: StateFlow<List<ActivityEntry>> =
+        combine(activityTicker, refreshTick) { _, _ -> }
+            .flatMapLatest { flow { emit(instanceManager.recentActivities(20)) } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val resourceTicker = flow {
+        while (true) {
+            emit(Unit)
+            delay(3_000)
+        }
     }
 
-    fun refreshData() {
-        loadDashboardData()
+    val resourceSnapshot: StateFlow<SystemResourceSnapshot?> =
+        combine(resourceTicker, refreshTick) { _, _ -> }
+            .flatMapLatest {
+                flow { emit(withContext(Dispatchers.IO) { systemMonitor.snapshot() }) }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        refresh()
+    }
+
+    /** Re-triggers running-state sync, activities, resources and capabilities. */
+    fun refresh() {
+        viewModelScope.launch {
+            runCatching { instanceManager.refreshRunningStates() }
+                .onFailure { _error.value = it.toUserMessage() }
+            runCatching { instanceManager.capabilities() }
+                .onSuccess { _capabilities.value = it }
+                .onFailure { _error.value = it.toUserMessage() }
+            refreshTick.value += 1L
+        }
     }
 
     fun clearError() {

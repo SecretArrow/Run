@@ -1,0 +1,101 @@
+package com.advancedvirtualspace.virtualization.container.hooks
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.PersistableBundle
+import com.advancedvirtualspace.core.util.EngineLog
+
+/**
+ * Main-thread hook on ActivityThread.mH (EXECUTE_TRANSACTION) plus an
+ * [EngineInstrumentation] that observes plugin activity lifecycles.
+ */
+object ActivityThreadHook {
+
+    private const val EXECUTE_TRANSACTION = 159
+
+    @Volatile
+    private var installed = false
+
+    fun install(controller: EngineLaunchController): Boolean {
+        if (installed) return true
+        if (!HiddenApiBypass.exemptAll()) return false
+        return try {
+            val activityThreadClass = Class.forName("android.app.ActivityThread")
+            val current = activityThreadClass
+                .getDeclaredMethod("currentActivityThread")
+                .apply { isAccessible = true }
+                .invoke(null)
+
+            // 1) Wrap the transaction handler callback.
+            val hField = activityThreadClass.getDeclaredField("mH")
+                .apply { isAccessible = true }
+            val handler = hField.get(current) as Handler
+            val callbackField = Handler::class.java.getDeclaredField("mCallback")
+                .apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val previous = callbackField.get(handler) as? Handler.Callback
+            callbackField.set(
+                handler,
+                Handler.Callback { msg ->
+                    if (msg.what == EXECUTE_TRANSACTION) {
+                        try {
+                            controller.onClientTransaction(msg.obj)
+                        } catch (t: Throwable) {
+                            EngineLog.e("ActivityThreadHook", "Transaction swap failed", t)
+                        }
+                    }
+                    previous?.handleMessage(msg) ?: false
+                }
+            )
+
+            // 2) Wrap instrumentation to track plugin activity lifecycles.
+            val instrumentationField = activityThreadClass
+                .getDeclaredField("mInstrumentation")
+                .apply { isAccessible = true }
+            val currentInstrumentation =
+                instrumentationField.get(current) as? Instrumentation
+            if (currentInstrumentation !is EngineInstrumentation) {
+                instrumentationField.set(current, EngineInstrumentation(controller))
+            }
+
+            installed = true
+            EngineLog.i("ActivityThreadHook", "H callback + instrumentation installed")
+            true
+        } catch (t: Throwable) {
+            EngineLog.e("ActivityThreadHook", "Install failed", t)
+            false
+        }
+    }
+}
+
+/**
+ * Transparent [Instrumentation] wrapper: notifies the controller about
+ * plugin activity creation/destruction while delegating every call to the
+ * default implementation.
+ */
+class EngineInstrumentation(
+    private val controller: EngineLaunchController
+) : Instrumentation() {
+
+    override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
+        controller.onPluginActivityCreated(activity)
+        super.callActivityOnCreate(activity, icicle)
+    }
+
+    override fun callActivityOnCreate(
+        activity: Activity,
+        icicle: Bundle?,
+        persistentState: PersistableBundle?
+    ) {
+        controller.onPluginActivityCreated(activity)
+        super.callActivityOnCreate(activity, icicle, persistentState)
+    }
+
+    override fun callActivityOnDestroy(activity: Activity) {
+        controller.onPluginActivityDestroyed(activity)
+        super.callActivityOnDestroy(activity)
+    }
+}

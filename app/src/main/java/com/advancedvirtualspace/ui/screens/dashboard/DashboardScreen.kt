@@ -2,7 +2,6 @@ package com.advancedvirtualspace.ui.screens.dashboard
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Android
@@ -11,6 +10,7 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.*
@@ -21,16 +21,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.advancedvirtualspace.core.instance.ActivityEntry
+import com.advancedvirtualspace.core.instance.DashboardCore
+import com.advancedvirtualspace.core.monitor.SystemResourceSnapshot
+import com.advancedvirtualspace.core.util.Formatters
+import com.advancedvirtualspace.ui.screens.common.StatusDot
 import com.advancedvirtualspace.ui.viewmodel.DashboardViewModel
-import java.text.NumberFormat
-import java.util.Locale
+import com.advancedvirtualspace.virtualization.model.EngineCapabilities
 
 data class StatItem(
     val icon: ImageVector,
     val label: String,
-    val value: String
+    val value: String,
+    val caption: String? = null
 )
 
 data class ActionItem(
@@ -51,19 +58,21 @@ fun DashboardScreen(
     onNavigateToDiagnostics: () -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
-    val isLoading by viewModel.isLoading.collectAsState()
-    val error by viewModel.error.collectAsState()
-    val totalApps by viewModel.totalApps.collectAsState()
-    val totalInstances by viewModel.totalInstances.collectAsState()
-    val runningInstances by viewModel.runningInstances.collectAsState()
-    val availableStorage by viewModel.availableStorage.collectAsState()
-    val usedStorage by viewModel.usedStorage.collectAsState()
-    val totalRamUsage by viewModel.totalRamUsage.collectAsState()
+    val error by viewModel.error.collectAsStateWithLifecycle()
+    val dashboardCore by viewModel.dashboardCore.collectAsStateWithLifecycle()
+    val recentActivities by viewModel.recentActivities.collectAsStateWithLifecycle()
+    val resourceSnapshot by viewModel.resourceSnapshot.collectAsStateWithLifecycle()
+    val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Advanced Virtual Space") },
+                actions = {
+                    IconButton(onClick = { viewModel.refresh() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer
                 )
@@ -76,7 +85,7 @@ fun DashboardScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    contentDescription = "Create Instance"
+                    contentDescription = "Open the Library to import apps and create instances"
                 )
             }
         }
@@ -87,21 +96,22 @@ fun DashboardScreen(
                 .padding(paddingValues)
         ) {
             when {
-                isLoading -> CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center)
-                )
-                error != null -> ErrorScreen(
+                dashboardCore == null && error != null -> ErrorScreen(
                     message = error ?: "Unknown error",
-                    onRetry = { viewModel.refreshData() },
+                    onRetry = { viewModel.refresh() },
                     onDismiss = { viewModel.clearError() }
                 )
+                dashboardCore == null -> CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center)
+                )
                 else -> DashboardContent(
-                    totalApps = totalApps,
-                    totalInstances = totalInstances,
-                    runningInstances = runningInstances,
-                    availableStorage = availableStorage,
-                    usedStorage = usedStorage,
-                    totalRamUsage = totalRamUsage,
+                    core = dashboardCore!!,
+                    recentActivities = recentActivities,
+                    resourceSnapshot = resourceSnapshot,
+                    capabilities = capabilities,
+                    capabilityError = error,
+                    onRetry = { viewModel.refresh() },
+                    onDismissError = { viewModel.clearError() },
                     onNavigateToLibrary = onNavigateToLibrary,
                     onNavigateToSettings = onNavigateToSettings,
                     onNavigateToBackup = onNavigateToBackup,
@@ -115,12 +125,13 @@ fun DashboardScreen(
 
 @Composable
 fun DashboardContent(
-    totalApps: Int,
-    totalInstances: Int,
-    runningInstances: Int,
-    availableStorage: Long,
-    usedStorage: Long,
-    totalRamUsage: Long,
+    core: DashboardCore,
+    recentActivities: List<ActivityEntry>,
+    resourceSnapshot: SystemResourceSnapshot?,
+    capabilities: List<EngineCapabilities>,
+    capabilityError: String?,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit,
     onNavigateToLibrary: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToBackup: () -> Unit,
@@ -134,21 +145,33 @@ fun DashboardContent(
     ) {
         item {
             StatsRow(
-                totalApps = totalApps,
-                totalInstances = totalInstances,
-                runningInstances = runningInstances
+                totalApps = core.totalApps,
+                totalInstances = core.totalInstances,
+                runningInstances = core.runningInstances,
+                usedStorage = core.usedStorageBytes,
+                availableStorage = core.availableStorageBytes
             )
         }
 
         item {
             StorageRow(
-                availableStorage = availableStorage,
-                usedStorage = usedStorage
+                availableStorage = core.availableStorageBytes,
+                usedStorage = core.usedStorageBytes
             )
         }
 
         item {
-            RamRow(ramUsage = totalRamUsage)
+            RamRow(resourceSnapshot)
+        }
+
+        item {
+            BackendStatusRow(
+                capabilities = capabilities,
+                error = capabilityError,
+                onRetry = onRetry,
+                onDismissError = onDismissError,
+                onNavigateToSettings = onNavigateToSettings
+            )
         }
 
         item {
@@ -161,7 +184,7 @@ fun DashboardContent(
         }
 
         item {
-            RecentActivities()
+            RecentActivities(recentActivities, onNavigateToLibrary)
         }
     }
 }
@@ -170,23 +193,31 @@ fun DashboardContent(
 fun StatsRow(
     totalApps: Int,
     totalInstances: Int,
-    runningInstances: Int
+    runningInstances: Int,
+    usedStorage: Long,
+    availableStorage: Long
 ) {
     val stats = listOf(
         StatItem(
             icon = Icons.Default.Apps,
-            label = "Total Apps",
+            label = "Apps",
             value = totalApps.toString()
         ),
         StatItem(
             icon = Icons.Default.Android,
-            label = "Total Instances",
+            label = "Instances",
             value = totalInstances.toString()
         ),
         StatItem(
             icon = Icons.Default.PlayArrow,
             label = "Running",
             value = runningInstances.toString()
+        ),
+        StatItem(
+            icon = Icons.Default.TrendingUp,
+            label = "Storage used",
+            value = Formatters.bytes(usedStorage),
+            caption = "${Formatters.bytes(availableStorage)} free"
         )
     )
 
@@ -212,7 +243,7 @@ fun StatCard(stat: StatItem, modifier: Modifier = Modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -220,20 +251,32 @@ fun StatCard(stat: StatItem, modifier: Modifier = Modifier) {
                 imageVector = stat.icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(28.dp)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stat.value,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stat.label,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
+            stat.caption?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -243,7 +286,6 @@ fun StorageRow(
     availableStorage: Long,
     usedStorage: Long
 ) {
-    val formatter = NumberFormat.getNumberInstance(Locale.US)
     val totalStorage = availableStorage + usedStorage
 
     Card(
@@ -261,12 +303,12 @@ fun StorageRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Storage Usage",
+                    text = "Instance Storage",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${formatter.format(usedStorage / (1024 * 1024))} MB",
+                    text = Formatters.bytes(usedStorage),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -275,7 +317,11 @@ fun StorageRow(
             Spacer(modifier = Modifier.height(12.dp))
 
             LinearProgressIndicator(
-                progress = if (totalStorage > 0) usedStorage.toFloat() / totalStorage.toFloat() else 0f,
+                progress = if (totalStorage > 0) {
+                    usedStorage.toFloat() / totalStorage.toFloat()
+                } else {
+                    0f
+                },
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -288,11 +334,11 @@ fun StorageRow(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Used: ${formatter.format(usedStorage / (1024 * 1024))} MB",
+                    text = "Used: ${Formatters.bytes(usedStorage)}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "Available: ${formatter.format(availableStorage / (1024 * 1024))} MB",
+                    text = "Available: ${Formatters.bytes(availableStorage)}",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -301,10 +347,8 @@ fun StorageRow(
 }
 
 @Composable
-fun RamRow(ramUsage: Long) {
-    val formatter = NumberFormat.getNumberInstance(Locale.US)
-    val ramInMb = ramUsage / (1024 * 1024)
-    val totalRamMb = 8L * 1024 // assume 8 GB device for display
+fun RamRow(resourceSnapshot: SystemResourceSnapshot?) {
+    val snapshot = resourceSnapshot
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -321,12 +365,14 @@ fun RamRow(ramUsage: Long) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "RAM Usage",
+                    text = "Device RAM",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${formatter.format(ramInMb)} MB",
+                    text = snapshot
+                        ?.let { "${Formatters.bytes(it.usedRamBytes)} / ${Formatters.bytes(it.totalRamBytes)}" }
+                        ?: "measuring…",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -335,11 +381,106 @@ fun RamRow(ramUsage: Long) {
             Spacer(modifier = Modifier.height(12.dp))
 
             LinearProgressIndicator(
-                progress = (ramInMb.toFloat() / totalRamMb.toFloat()).coerceIn(0f, 1f),
+                progress = ((snapshot?.ramPercent ?: 0) / 100f).coerceIn(0f, 1f),
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.secondary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = snapshot
+                    ?.let { "${it.ramPercent}% used • ${it.activeProcessCount} active processes" }
+                    ?: "Waiting for the first measurement…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun BackendStatusRow(
+    capabilities: List<EngineCapabilities>,
+    error: String?,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit,
+    onNavigateToSettings: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Virtualization Backends",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = onNavigateToSettings) {
+                    Text("Settings")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            when {
+                error != null && capabilities.isEmpty() -> {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Row {
+                        TextButton(onClick = onRetry) { Text("Retry") }
+                        TextButton(onClick = onDismissError) { Text("Dismiss") }
+                    }
+                }
+                capabilities.isEmpty() -> Text(
+                    text = "Detecting available backends…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> capabilities.forEach { cap ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cap.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = cap.availabilityNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        StatusDot(
+                            text = if (cap.available) "available" else "unavailable",
+                            color = if (cap.available) {
+                                Color(0xFF4CAF50)
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -434,7 +575,10 @@ fun QuickActionButton(action: ActionItem, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun RecentActivities() {
+fun RecentActivities(
+    activities: List<ActivityEntry>,
+    onNavigateToLibrary: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -450,11 +594,43 @@ fun RecentActivities() {
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "No recent activities",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (activities.isEmpty()) {
+                Text(
+                    text = "No recent activities yet — import an app and launch an instance to see history here",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                activities.forEach { activity ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activity.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = activity.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = Formatters.relativeTime(activity.timestampMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }

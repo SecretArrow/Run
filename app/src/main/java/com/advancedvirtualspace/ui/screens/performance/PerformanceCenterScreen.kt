@@ -1,9 +1,7 @@
 package com.advancedvirtualspace.ui.screens.performance
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -21,9 +19,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.advancedvirtualspace.core.monitor.SystemResourceSnapshot
+import com.advancedvirtualspace.core.util.Formatters
+import com.advancedvirtualspace.data.entity.InstanceEntity
+import com.advancedvirtualspace.ui.screens.common.StateChip
+import com.advancedvirtualspace.ui.screens.common.instanceStateColor
 import com.advancedvirtualspace.ui.viewmodel.PerformanceViewModel
+import com.advancedvirtualspace.ui.viewmodel.PerfSample
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,12 +37,12 @@ fun PerformanceCenterScreen(
     onNavigateBack: () -> Unit,
     viewModel: PerformanceViewModel = hiltViewModel()
 ) {
-    val isLoading by viewModel.isLoading.collectAsState()
-    val error by viewModel.error.collectAsState()
-    val cpuUsage by viewModel.cpuUsage.collectAsState()
-    val ramUsage by viewModel.ramUsage.collectAsState()
-    val storageUsage by viewModel.storageUsage.collectAsState()
-    val batteryUsage by viewModel.batteryUsage.collectAsState()
+    val error by viewModel.error.collectAsStateWithLifecycle()
+    val perfSample by viewModel.perfSample.collectAsStateWithLifecycle()
+    val resourceSnapshot by viewModel.resourceSnapshot.collectAsStateWithLifecycle()
+    val storageUsed by viewModel.storageUsedBytes.collectAsStateWithLifecycle()
+    val storageAvailable by viewModel.storageAvailableBytes.collectAsStateWithLifecycle()
+    val instances by viewModel.instances.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -48,7 +54,7 @@ fun PerformanceCenterScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.refreshMetrics() }) {
+                    IconButton(onClick = { viewModel.refresh() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                 },
@@ -66,40 +72,38 @@ fun PerformanceCenterScreen(
                 .padding(16.dp)
         ) {
             when {
-                isLoading -> Box(
+                error != null && perfSample == null -> PerformanceErrorScreen(
+                    message = error ?: "Unknown error",
+                    onRetry = { viewModel.refresh() },
+                    onDismiss = { viewModel.clearError() }
+                )
+                perfSample == null -> Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator()
                 }
-                error != null -> PerformanceErrorScreen(
-                    message = error ?: "Unknown error",
-                    onRetry = { viewModel.refreshMetrics() },
-                    onDismiss = { viewModel.clearError() }
-                )
                 else -> {
                     PerformanceMetrics(
-                        cpuUsage = cpuUsage,
-                        ramUsage = ramUsage,
-                        storageUsage = storageUsage,
-                        batteryUsage = batteryUsage
+                        sample = perfSample!!,
+                        storageUsed = storageUsed,
+                        storageAvailable = storageAvailable
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    InstancePerformance()
+                    ResourceMonitor(sample = perfSample!!)
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    ResourceMonitor(
-                        cpuUsage = cpuUsage,
-                        ramUsage = ramUsage,
-                        storageUsage = storageUsage
+                    HostProcessCard(sample = perfSample!!)
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    InstancePerformance(
+                        instances = instances,
+                        resourceSnapshot = resourceSnapshot
                     )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    ProcessMonitor()
                 }
             }
         }
@@ -108,10 +112,9 @@ fun PerformanceCenterScreen(
 
 @Composable
 fun PerformanceMetrics(
-    cpuUsage: Int,
-    ramUsage: Int,
-    storageUsage: Float,
-    batteryUsage: Int
+    sample: PerfSample,
+    storageUsed: Long,
+    storageAvailable: Long
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -133,17 +136,29 @@ fun PerformanceMetrics(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Live",
+                    text = "Live (2s)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
 
-            MetricRow("CPU Usage", "$cpuUsage%", Icons.Default.TrendingUp)
-            MetricRow("RAM Usage", "$ramUsage MB", Icons.Default.Memory)
-            MetricRow("Storage", "${storageUsage.toInt()} GB", Icons.Default.Storage)
-            MetricRow("Battery Impact", "$batteryUsage%", Icons.Default.BatteryFull)
+            MetricRow(
+                "CPU (host process, estimated)",
+                "${sample.cpuPercentEstimate}%",
+                Icons.Default.TrendingUp
+            )
+            MetricRow("RAM", "${sample.ramPercent}%", Icons.Default.Memory)
+            MetricRow(
+                "Internal storage",
+                "${Formatters.bytes(storageUsed)} used / ${Formatters.bytes(storageAvailable)} free",
+                Icons.Default.Storage
+            )
+            MetricRow(
+                "Battery",
+                if (sample.batteryPercent >= 0) "${sample.batteryPercent}%" else "unavailable",
+                Icons.Default.BatteryFull
+            )
         }
     }
 }
@@ -171,62 +186,15 @@ fun MetricRow(label: String, value: String, icon: ImageVector) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
-fun InstancePerformance() {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Text(
-                text = "Instance Performance",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            InstancePerformanceRow("Memory Isolation", "Enabled")
-            InstancePerformanceRow("Storage Isolation", "Enabled")
-            InstancePerformanceRow("Background Execution", "Respects Android limits")
-        }
-    }
-}
-
-@Composable
-fun InstancePerformanceRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-@Composable
-fun ResourceMonitor(
-    cpuUsage: Int,
-    ramUsage: Int,
-    storageUsage: Float
-) {
+fun ResourceMonitor(sample: PerfSample) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -243,9 +211,9 @@ fun ResourceMonitor(
             )
             Spacer(modifier = Modifier.height(12.dp))
 
-            ResourceBar("CPU", cpuUsage / 100f, MaterialTheme.colorScheme.primary)
-            ResourceBar("RAM", (ramUsage / 1024f).coerceIn(0f, 1f), MaterialTheme.colorScheme.secondary)
-            ResourceBar("Storage", (storageUsage / 128f).coerceIn(0f, 1f), MaterialTheme.colorScheme.tertiary)
+            ResourceBar("CPU", sample.cpuPercentEstimate / 100f, MaterialTheme.colorScheme.primary)
+            ResourceBar("RAM", sample.ramPercent / 100f, MaterialTheme.colorScheme.secondary)
+            ResourceBar("Storage", sample.storagePercent / 100f, MaterialTheme.colorScheme.tertiary)
         }
     }
 }
@@ -266,14 +234,14 @@ fun ResourceBar(label: String, progress: Float, color: Color) {
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                text = "${(progress * 100).toInt()}%",
+                text = "${(progress.coerceIn(0f, 1f) * 100).toInt()}%",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Bold
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
         LinearProgressIndicator(
-            progress = progress,
+            progress = progress.coerceIn(0f, 1f),
             modifier = Modifier.fillMaxWidth(),
             color = color,
             trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -282,7 +250,7 @@ fun ResourceBar(label: String, progress: Float, color: Color) {
 }
 
 @Composable
-fun ProcessMonitor() {
+fun HostProcessCard(sample: PerfSample) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -293,52 +261,110 @@ fun ProcessMonitor() {
                 .padding(16.dp)
         ) {
             Text(
-                text = "Active Processes",
+                text = "Host Process",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            ProcessRow("Virtualization Engine", "Main", true)
-            ProcessRow("Instance Manager", "Background", true)
-            ProcessRow("Backup Service", "On demand", false)
-            ProcessRow("Crash Recovery", "On demand", false)
+            Spacer(modifier = Modifier.height(8.dp))
+            HostRow("Active processes", sample.processCount.toString())
+            HostRow("Java heap", Formatters.bytes(sample.hostJavaHeapBytes))
+            HostRow("Native heap", Formatters.bytes(sample.hostNativeHeapBytes))
+            HostRow(
+                "Sampled",
+                Formatters.relativeTime(sample.timestampMs)
+            )
         }
     }
 }
 
 @Composable
-fun ProcessRow(name: String, status: String, isRunning: Boolean) {
+private fun HostRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+fun InstancePerformance(
+    instances: List<InstanceEntity>,
+    resourceSnapshot: SystemResourceSnapshot?
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Text(
+                text = "Instance Performance",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            if (instances.isEmpty()) {
+                Text(
+                    text = "No instances yet — create one from the Library",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                instances.forEach { instance ->
+                    InstancePerformanceRow(instance)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Instance data volume free: " +
+                        (resourceSnapshot?.let {
+                            Formatters.bytes(it.instanceStorageAvailBytes)
+                        } ?: "measuring…"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstancePerformanceRow(instance: InstanceEntity) {
+    val stateColor = instanceStateColor(instance.state)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = name,
+                text = instance.displayName,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = status,
+                text = "${instance.appId} • ${Formatters.bytes(instance.storageUsed)} storage",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(
-                    color = if (isRunning) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outline
-                    },
-                    shape = RoundedCornerShape(2.dp)
-                )
-        )
+        StateChip(text = instance.state.name.lowercase(), color = stateColor)
     }
 }
 

@@ -52,4 +52,12 @@ interface DiagnosticDao {
 
     @Query("SELECT * FROM diagnostics WHERE diagnosticType = :diagnosticType ORDER BY createdAt DESC LIMIT :limit OFFSET :offset")
     fun getDiagnosticsByTypePaginated(diagnosticType: DiagnosticType, limit: Int, offset: Int): Flow<List<DiagnosticEntity>>
+
+    // --- v2 one-shot helpers used by the orchestrator ---
+
+    @Query("SELECT * FROM diagnostics ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun getRecentDiagnosticsOnce(limit: Int): List<DiagnosticEntity>
+
+    @Query("SELECT * FROM diagnostics WHERE instanceId = :instanceId ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun getDiagnosticsForInstanceOnce(instanceId: String, limit: Int): List<DiagnosticEntity>
 }

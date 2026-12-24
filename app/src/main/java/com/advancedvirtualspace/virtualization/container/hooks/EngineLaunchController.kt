@@ -1,0 +1,297 @@
+package com.advancedvirtualspace.virtualization.container.hooks
+
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageInfo
+import com.advancedvirtualspace.core.util.EngineLog
+import com.advancedvirtualspace.virtualization.model.InstanceSpec
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Central coordinator of the container engine's in-process launch pipeline.
+ *
+ * Flow of an engine launch:
+ *
+ *  1. [prepareRuntime] injects the instance-scoped LoadedApk
+ *     ([LoadedApkInjector]) and registers it here.
+ *  2. The engine calls [Context.startActivity] with a real plugin intent;
+ *     [AtmHook] intercepts the binder call and swaps the intent for a
+ *     [StubActivity] intent carrying an opaque token registered here.
+ *  3. When the stub activity's launch transaction arrives on the main
+ *     thread, [ActivityThreadHook] calls [onClientTransaction], which swaps
+ *     the stub intent back to the real one and patches the ActivityInfo so
+ *     ActivityThread instantiates the plugin activity through the injected
+ *     class loader and instance-scoped ApplicationInfo.
+ *
+ * Thread-safety: methods are called from arbitrary coroutines and from the
+ * main thread; all state is concurrent.
+ */
+@Singleton
+class EngineLaunchController @Inject constructor(
+    @ApplicationContext private val hostContext: Context
+) {
+
+    /** Per-package runtime of an injected instance. */
+    data class InstanceRuntime(
+        val uuid: String,
+        val spec: InstanceSpec,
+        val injected: LoadedApkInjector.InjectedRuntime,
+        /** className -> ActivityInfo with the injected ApplicationInfo. */
+        val activityInfos: Map<String, ActivityInfo>,
+        val launcherComponent: String?
+    )
+
+    private class PendingLaunch(
+        val token: String,
+        val runtime: InstanceRuntime,
+        val activityInfo: ActivityInfo,
+        val realIntent: Intent,
+        val createdAtMs: Long = System.currentTimeMillis()
+    )
+
+    private val runtimesByPackage = ConcurrentHashMap<String, InstanceRuntime>()
+    private val runtimesByUuid = ConcurrentHashMap<String, InstanceRuntime>()
+    private val pendings = ConcurrentHashMap<String, PendingLaunch>()
+    private val activitiesByPackage = ConcurrentHashMap<String, MutableSet<Activity>>()
+
+    private val hooksInstalledFlag = AtomicBoolean(false)
+
+    val hostPackageName: String get() = hostContext.packageName
+    val hooksInstalled: Boolean get() = hooksInstalledFlag.get()
+
+    /** Installs both binder and main-thread hooks (idempotent). */
+    fun ensureHooksInstalled(): Boolean {
+        if (hooksInstalledFlag.get()) return true
+        synchronized(hooksInstalledFlag) {
+            if (hooksInstalledFlag.get()) return true
+            val okAtm = AtmHook.install(this)
+            val okH = ActivityThreadHook.install(this)
+            hooksInstalledFlag.set(okAtm && okH)
+            return okAtm && okH
+        }
+    }
+
+    /**
+     * Injects (or refreshes) the runtime for one instance and returns it.
+     * Must be called before launching any activity of the instance.
+     */
+    fun prepareRuntime(
+        spec: InstanceSpec,
+        packageInfo: PackageInfo,
+        apkPaths: List<String>,
+        dataDir: File,
+        nativeDir: File,
+        odexDir: File
+    ): InstanceRuntime? {
+        val injected = LoadedApkInjector.inject(
+            hostContext, spec, packageInfo, apkPaths, dataDir, nativeDir, odexDir
+        ) ?: return null
+
+        val activityInfos = buildMap {
+            packageInfo.activities?.forEach { info ->
+                val copy = ActivityInfo(info)
+                copy.applicationInfo = injected.appInfo
+                put(info.name, copy)
+            }
+        }
+
+        val runtime = InstanceRuntime(
+            uuid = spec.uuid,
+            spec = spec,
+            injected = injected,
+            activityInfos = activityInfos,
+            launcherComponent = null
+        )
+        runtimesByPackage[spec.packageName] = runtime
+        runtimesByUuid[spec.uuid] = runtime
+        return runtime
+    }
+
+    /** Registers the default launcher component after AXML analysis. */
+    fun setLauncherComponent(uuid: String, component: String) {
+        runtimesByUuid[uuid]?.let { rt ->
+            val withLauncher = rt.copy(launcherComponent = component)
+            runtimesByPackage[rt.spec.packageName] = withLauncher
+            runtimesByUuid[uuid] = withLauncher
+        }
+    }
+
+    /**
+     * Builds the launch intent for the plugin's own (or an explicit)
+     * activity. The intent targets the plugin package so [AtmHook]
+     * recognizes it as engine traffic.
+     */
+    fun buildLaunchIntent(
+        runtime: InstanceRuntime,
+        explicitComponent: String? = null,
+        extras: Intent? = null
+    ): Intent? {
+        val component = explicitComponent
+            ?: runtime.launcherComponent
+            ?: runtime.activityInfos.keys.firstOrNull { runtime.activityInfos[it]?.exported == true }
+            ?: runtime.activityInfos.keys.firstOrNull()
+            ?: return null
+        return Intent().apply {
+            setComponent(ComponentName(runtime.spec.packageName, component))
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (extras != null) putExtras(extras)
+        }
+    }
+
+    // ---- Hook callbacks -------------------------------------------------
+
+    /**
+     * Called by [AtmHook] for every startActivity* binder call from this
+     * process. Returns the stub intent to send instead, or null to pass
+     * through. Intents targeting the host package are never intercepted
+     * (that keeps the host UI 100% unaffected).
+     */
+    fun interceptStartActivity(intent: Intent): Intent? {
+        val component = intent.component ?: return null
+        val pkg = component.packageName ?: return null
+        if (pkg == hostPackageName) return null
+        val runtime = runtimesByPackage[pkg] ?: return null
+        val target = runtime.activityInfos[component.className] ?: return null
+
+        val token = UUID.randomUUID().toString()
+        pendings[token] = PendingLaunch(
+            token = token,
+            runtime = runtime,
+            activityInfo = target,
+            realIntent = Intent(intent)
+        )
+        // Opportunistic cleanup of stale entries.
+        val cutoff = System.currentTimeMillis() - 10 * 60 * 1000
+        pendings.values.removeIf { it.createdAtMs < cutoff }
+
+        return Intent().apply {
+            setClass(hostContext, StubActivity::class.java)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(EXTRA_STUB_TOKEN, token)
+        }
+    }
+
+    /**
+     * Called by [ActivityThreadHook] on EXECUTE_TRANSACTION. Swaps the
+     * stub launch back to the real plugin launch.
+     */
+    fun onClientTransaction(transaction: Any?) {
+        if (transaction == null) return
+        val callbacks = try {
+            transaction.javaClass.getMethod("getCallbacks").invoke(transaction) as? List<*>
+        } catch (t: Throwable) {
+            EngineLog.w("EngineLaunch", "getCallbacks failed", t)
+            null
+        } ?: return
+        for (item in callbacks) {
+            if (item == null) continue
+            if (item.javaClass.name != "android.app.servertransaction.LaunchActivityItem") continue
+            swapLaunchItem(item)
+        }
+    }
+
+    private fun swapLaunchItem(item: Any) {
+        val cls = item.javaClass
+        val intentField = try {
+            cls.getDeclaredField("mIntent").apply { isAccessible = true }
+        } catch (t: Throwable) {
+            EngineLog.e("EngineLaunch", "mIntent field missing", t)
+            return
+        }
+        val stubIntent = intentField.get(item) as? Intent ?: return
+        val token = stubIntent.getStringExtra(EXTRA_STUB_TOKEN) ?: return
+        val pending = pendings.remove(token) ?: return
+
+        val realIntent = pending.realIntent
+        realIntent.setExtrasClassLoader(pending.runtime.injected.classLoader)
+        intentField.set(item, realIntent)
+
+        for (fieldName in listOf("mActivityInfo", "mInfo")) {
+            try {
+                val f = cls.getDeclaredField(fieldName).apply { isAccessible = true }
+                f.set(item, pending.activityInfo)
+                break
+            } catch (t: NoSuchFieldException) {
+                // try next candidate name
+            }
+        }
+        EngineLog.i(
+            "EngineLaunch",
+            "Routed stub launch to ${realIntent.component?.flattenToShortString()} " +
+                "(instance ${pending.runtime.uuid})"
+        )
+    }
+
+    // ---- Activity lifecycle tracking (via EngineInstrumentation) --------
+
+    fun onPluginActivityCreated(activity: Activity) {
+        val pkg = activity.packageName ?: return
+        if (pkg == hostPackageName) return
+        val runtime = runtimesByPackage[pkg] ?: return
+        activitiesByPackage.getOrPut(pkg) { CopyOnWriteArraySet() }.add(activity)
+        EngineLog.d("EngineLaunch", "Plugin activity created: ${activity.javaClass.name} (${runtime.uuid})")
+    }
+
+    fun onPluginActivityDestroyed(activity: Activity) {
+        val pkg = activity.packageName ?: return
+        if (pkg == hostPackageName) return
+        activitiesByPackage[pkg]?.remove(activity)
+        EngineLog.d("EngineLaunch", "Plugin activity destroyed: $pkg (${remaining(pkg)} left)")
+    }
+
+    private fun remaining(pkg: String): Int = activitiesByPackage[pkg]?.size ?: 0
+
+    // ---- State queries ---------------------------------------------------
+
+    fun isRunning(uuid: String): Boolean {
+        val runtime = runtimesByUuid[uuid] ?: return false
+        return activitiesByPackage[runtime.spec.packageName]?.isNotEmpty() == true
+    }
+
+    fun runningPackages(): Set<String> =
+        activitiesByPackage.filterValues { it.isNotEmpty() }.keys
+
+    fun runtimeFor(uuid: String): InstanceRuntime? = runtimesByUuid[uuid]
+
+    fun hasRuntimeForPackage(pkg: String): Boolean = runtimesByPackage.containsKey(pkg)
+
+    /**
+     * Gracefully finishes all live activities of the instance. Never kills
+     * processes. Returns how many finish() calls were issued.
+     */
+    fun finishActivities(uuid: String): Int {
+        val runtime = runtimesByUuid[uuid] ?: return 0
+        val set = activitiesByPackage[runtime.spec.packageName] ?: return 0
+        var count = 0
+        for (activity in set.toList()) {
+            try {
+                activity.runOnUiThread { activity.finish() }
+                count++
+            } catch (t: Throwable) {
+                EngineLog.w("EngineLaunch", "finish() failed for ${activity.javaClass.name}", t)
+            }
+        }
+        return count
+    }
+
+    /** Drops the runtime (after engine uninstall). LoadedApk stays inert. */
+    fun dropRuntime(uuid: String) {
+        val runtime = runtimesByUuid.remove(uuid) ?: return
+        runtimesByPackage.remove(runtime.spec.packageName)
+        activitiesByPackage.remove(runtime.spec.packageName)
+    }
+
+    companion object {
+        const val EXTRA_STUB_TOKEN = "com.advancedvirtualspace.STUB_TOKEN"
+    }
+}

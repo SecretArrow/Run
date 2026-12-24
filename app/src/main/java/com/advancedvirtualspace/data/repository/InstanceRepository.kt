@@ -24,6 +24,15 @@ class InstanceRepository(
     fun getInstancesByAppId(appId: String): Flow<List<InstanceEntity>> =
         instanceDao.getInstancesByAppId(appId)
 
+    suspend fun getInstancesByAppIdOnce(appId: String): List<InstanceEntity> =
+        instanceDao.getInstancesByAppIdOnce(appId)
+
+    suspend fun getAllInstancesOnce(): List<InstanceEntity> =
+        instanceDao.getAllInstancesOnce()
+
+    suspend fun getRunningInstancesOnce(): List<InstanceEntity> =
+        instanceDao.getInstancesByStateOnce(InstanceState.RUNNING)
+
     fun getInstancesByState(state: InstanceState): Flow<List<InstanceEntity>> =
         instanceDao.getInstancesByState(state)
 
@@ -74,6 +83,8 @@ class AppRepository(private val appDao: AppDao) {
 
     suspend fun getAppByPackageName(packageName: String): AppEntity? =
         appDao.getAppByPackageName(packageName)
+
+    suspend fun getAppById(id: Long): AppEntity? = appDao.getAppById(id)
 
     fun searchApps(query: String): Flow<List<AppEntity>> = appDao.searchApps(query)
 

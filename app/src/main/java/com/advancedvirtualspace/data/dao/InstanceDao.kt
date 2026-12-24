@@ -1,8 +1,13 @@
 package com.advancedvirtualspace.data.dao
 
-import androidx.room.*
-import com.advancedvirtualspace.data.entity.InstanceEntity
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
 import com.advancedvirtualspace.data.database.InstanceState
+import com.advancedvirtualspace.data.entity.InstanceEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -80,4 +85,18 @@ interface InstanceDao {
 
     @Query("SELECT COUNT(*) FROM instances WHERE state = :state")
     suspend fun getInstanceCountByState(state: InstanceState): Int
+
+    // --- v2 one-shot helpers used by the orchestrator ---
+
+    @Query("SELECT * FROM instances WHERE appId = :appId ORDER BY displayName")
+    suspend fun getInstancesByAppIdOnce(appId: String): List<InstanceEntity>
+
+    @Query("SELECT * FROM instances ORDER BY lastModified DESC")
+    suspend fun getAllInstancesOnce(): List<InstanceEntity>
+
+    @Query("SELECT * FROM instances WHERE state = :state")
+    suspend fun getInstancesByStateOnce(state: InstanceState): List<InstanceEntity>
+
+    @Query("SELECT instanceId FROM instances WHERE appId = :appId")
+    suspend fun getUuidsByAppId(appId: String): List<String>
 }

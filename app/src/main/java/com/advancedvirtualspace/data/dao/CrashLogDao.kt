@@ -54,4 +54,9 @@ interface CrashLogDao {
 
     @Query("SELECT * FROM crash_logs WHERE crashType = :crashType ORDER BY crashTime DESC LIMIT :limit OFFSET :offset")
     fun getCrashLogsByTypePaginated(crashType: CrashType, limit: Int, offset: Int): Flow<List<CrashLogEntity>>
+
+    // --- v2 one-shot helpers used by the orchestrator ---
+
+    @Query("SELECT * FROM crash_logs ORDER BY crashTime DESC LIMIT :limit")
+    suspend fun getRecentCrashLogsOnce(limit: Int): List<CrashLogEntity>
 }
