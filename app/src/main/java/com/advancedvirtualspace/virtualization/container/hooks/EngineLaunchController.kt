@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.os.Bundle
 import android.content.pm.PackageInfo
 import com.advancedvirtualspace.core.util.EngineLog
 import com.advancedvirtualspace.virtualization.model.InstanceSpec
@@ -134,7 +135,7 @@ class EngineLaunchController @Inject constructor(
     fun buildLaunchIntent(
         runtime: InstanceRuntime,
         explicitComponent: String? = null,
-        extras: Intent? = null
+        extras: Bundle? = null
     ): Intent? {
         val component = explicitComponent
             ?: runtime.launcherComponent

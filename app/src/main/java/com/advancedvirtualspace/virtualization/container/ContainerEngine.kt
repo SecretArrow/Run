@@ -168,6 +168,19 @@ class ContainerEngine @Inject constructor(
                 )
             }
 
+            // One live clone per package: the framework package cache is keyed
+            // by package name, so a second live clone would resolve contexts
+            // against the wrong instance. Refuse honestly instead of leaking
+            // data between instances.
+            if (controller.runningPackages().contains(instance.packageName)) {
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        "Another clone of ${instance.packageName} is already running. " +
+                            "Stop it before launching this clone."
+                    )
+                )
+            }
+
             val packageInfo: PackageInfo = inspector.parsePackageInfo(baseApk)
                 ?: return@withContext Result.failure(
                     IllegalArgumentException("Cannot re-parse instance APK: $baseApk")

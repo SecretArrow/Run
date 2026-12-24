@@ -8,6 +8,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Least privilege by default; the release job widens this to publish.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -29,14 +33,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle (with dependency caching)
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
-
-      - name: Run lint
-        run: ./gradlew lintDebug --stacktrace
+      - name: Run unit tests and lint
+        run: ./gradlew testDebugUnitTest lintDebug --stacktrace
 
       - name: Upload test results
         if: always()
@@ -61,7 +62,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle (with dependency caching)
         uses: gradle/actions/setup-gradle@v3
 
       - name: Configure release signing from secrets
@@ -82,11 +83,8 @@ jobs:
             echo "Signing secrets not configured; release will be unsigned."
           fi
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Build release APKs
-        run: ./gradlew assembleRelease --stacktrace
+      - name: Build all APKs (app debug + release, probe app)
+        run: ./gradlew assembleDebug assembleRelease :probeapp:assembleDebug --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -102,11 +100,18 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           retention-days: 14
 
+      - name: Upload probe APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-probe
+          path: probeapp/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
   instrumented:
-    name: Instrumented Tests
+    name: Instrumented Tests (E2E)
     runs-on: ubuntu-latest
     env:
-      # Runners without /dev/kvm require forced TCG software emulation
+      # Runners without /dev/kvm require forced TCG software emulation.
       ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Checkout code
@@ -118,17 +123,34 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle (with dependency caching)
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Run instrumented tests
+      - name: Run instrumented E2E tests + two-phase restart persistence
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 34
           arch: x86_64
-          script: ./gradlew connectedDebugAndroidTest --stacktrace
-          emulator-boot-timeout: 1800
+          target: aosp-atd
           cores: 2
+          emulator-boot-timeout: 1800
+          emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -no-audio"
+          script: |
+            ./gradlew connectedDebugAndroidTest --stacktrace
+
+            echo "== Two-phase REAL process-restart persistence run =="
+            PHASE_ONE_STATUS=0
+            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseOne_writeState com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner || PHASE_ONE_STATUS=$?
+            adb shell am force-stop com.advancedvirtualspace
+            sleep 3
+            PHASE_TWO_STATUS=0
+            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseTwo_verifyAfterRestart com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner || PHASE_TWO_STATUS=$?
+            echo "phaseOne exit=$PHASE_ONE_STATUS phaseTwo exit=$PHASE_TWO_STATUS"
+            if [ "$PHASE_ONE_STATUS" -ne 0 ] || [ "$PHASE_TWO_STATUS" -ne 0 ]; then
+              echo "Restart persistence verification FAILED"
+              exit 1
+            fi
+            echo "Restart persistence verification PASSED"
 
       - name: Upload instrumented test results
         if: always()
@@ -141,7 +163,7 @@ jobs:
   release:
     name: Create GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build]
+    needs: [test, build, instrumented]
     runs-on: ubuntu-latest
     permissions:
       contents: write

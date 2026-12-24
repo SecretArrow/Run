@@ -119,6 +119,32 @@ object LoadedApkInjector {
             compatInfoClass
         ).apply { isAccessible = true }
 
+        // FORCE A FRESH LoadedApk. The framework's package cache is keyed by
+        // package name only (uid + versionCode are compared, dataDir is not),
+        // so a cached entry would silently point a second instance of the same
+        // package at the FIRST instance's data directory — a data isolation
+        // breach. Dropping our own cached entries for this package before the
+        // lookup guarantees the returned LoadedApk was built from THIS
+        // instance's ApplicationInfo. Safe because the engine refuses to
+        // launch while another clone of the package is live, and stopped
+        // clones hold no live contexts.
+        @Suppress("UNCHECKED_CAST")
+        val packages = activityThreadClass.getDeclaredField("mPackages")
+            .apply { isAccessible = true }
+            .get(current) as MutableMap<String, Any>
+        @Suppress("UNCHECKED_CAST")
+        val resPackages = activityThreadClass.getDeclaredField("mResourcePackages")
+            .apply { isAccessible = true }
+            .get(current) as MutableMap<String, Any>
+        val hadCachedEntry = packages.remove(spec.packageName) != null ||
+            resPackages.remove(spec.packageName) != null
+        if (hadCachedEntry) {
+            EngineLog.d(
+                "LoadedApkInjector",
+                "Dropped cached LoadedApk for ${spec.packageName} (fresh instance bind)"
+            )
+        }
+
         val loadedApk = getPackageInfoNoCheck.invoke(current, appInfo, defaultCompat)
             ?: throw IllegalStateException("getPackageInfoNoCheck returned null")
 
@@ -140,16 +166,7 @@ object LoadedApkInjector {
 
         // Register in the ActivityThread caches so activity creation for
         // this package picks up our instance-scoped LoadedApk.
-        val packagesField = activityThreadClass.getDeclaredField("mPackages")
-            .apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val packages = packagesField.get(current) as MutableMap<String, Any>
         packages[spec.packageName] = loadedApk
-
-        val resPackagesField = activityThreadClass.getDeclaredField("mResourcePackages")
-            .apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val resPackages = resPackagesField.get(current) as MutableMap<String, Any>
         resPackages[spec.packageName] = loadedApk
 
         EngineLog.i(
