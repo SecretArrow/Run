@@ -73,10 +73,21 @@ class FormattersShaTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun sha256OfBytesStandardAbcVector() {
+    fun sha256StandardAbcVector() {
         assertEquals(
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            Sha256.ofBytes("abc".toByteArray())
+            Sha256.ofStream("abc".byteInputStream())
+        )
+    }
+
+    @Test
+    fun sha256OfBytesHexEncodesARawDigest() {
+        // ofBytes hex-encodes a digest — it is not a hash function.
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("abc".toByteArray())
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            Sha256.ofBytes(digest)
         )
     }
 
@@ -86,7 +97,8 @@ class FormattersShaTest {
         val bytes = ByteArray(100_000) { (it % 251).toByte() }
         f.writeBytes(bytes)
         assertEquals(Sha256.ofFile(f), Sha256.ofStream(f.inputStream()))
-        assertEquals(Sha256.ofBytes(bytes), Sha256.ofFile(f))
+        val expectedDigest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        assertEquals(Sha256.ofBytes(expectedDigest), Sha256.ofFile(f))
     }
 
     private fun Date0(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): Long =

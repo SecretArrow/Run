@@ -129,9 +129,11 @@ jobs:
       - name: Run instrumented E2E tests + two-phase restart persistence
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          # Known-good image on GH runners (previously green config);
+          # aosp-atd is not published for API 34 x86_64.
+          api-level: 30
           arch: x86_64
-          target: aosp-atd
+          target: default
           cores: 2
           emulator-boot-timeout: 1800
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -no-audio"

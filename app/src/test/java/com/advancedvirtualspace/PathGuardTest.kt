@@ -107,8 +107,10 @@ class PathGuardTest {
     fun requireSafeUuidAcceptsValidUuids() {
         val uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
         assertSame(uuid, PathGuard.requireSafeUuid(uuid))
-        assertSame("deadbeef", PathGuard.requireSafeUuid("deadbeef")) // 8 hex chars
-        assertSame("a".repeat(64), PathGuard.requireSafeUuid("a".repeat(64))) // boundary
+        val short = "deadbeef" // 8 hex chars
+        assertSame(short, PathGuard.requireSafeUuid(short))
+        val max = "a".repeat(64) // boundary
+        assertSame(max, PathGuard.requireSafeUuid(max))
     }
 
     @Test

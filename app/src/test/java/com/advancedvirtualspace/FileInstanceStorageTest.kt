@@ -116,7 +116,9 @@ class FileInstanceStorageTest {
         assertNull(storage.readInstanceMeta(uuid))
         File(storage.instanceDir(uuid), "meta.json").writeText("not json")
         assertNull(storage.readInstanceMeta(uuid))
-        assertFalse(storage.exists(uuid))
+        // exists() is presence-based: the tree and the meta.json FILE are
+        // there even though the content is unreadable.
+        assertTrue(storage.exists(uuid))
     }
 
     // ------------------------------------------------------------------

@@ -105,7 +105,9 @@ class FileInstanceStorage @Inject constructor(
         val dst = instanceDir(dstUuid)
         check(src.isDirectory) { "Source instance missing: $srcUuid" }
         check(!dst.exists()) { "Destination already exists — duplicate never overwrites: $dstUuid" }
-        check(dst.mkdirs() || dst.isDirectory) { "Cannot create destination: $dst" }
+        // copyTree creates the destination tree itself (its walk visits the
+        // source root first as a directory); pre-creating it here would trip
+        // copyTree's own "destination exists" safety check.
         copyTree(src, dst)
         // The duplicate gets its own identity in meta.json; journals of the
         // source are never copied (they belong to the source's history).

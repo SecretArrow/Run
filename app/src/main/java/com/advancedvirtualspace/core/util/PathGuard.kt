@@ -17,6 +17,12 @@ object PathGuard {
     @Throws(IOException::class)
     fun resolveInside(root: File, child: String): File {
         require(child.isNotBlank()) { "blank path" }
+        if (child.startsWith(File.separator)) {
+            // File(root, "/abs") silently resolves "/abs" UNDER root on Linux;
+            // that happens to stay inside, but absolute input is never a
+            // legitimate managed-tree name — reject it explicitly.
+            throw SecurityException("Absolute path not allowed: $child")
+        }
         val rootCanonical = root.canonicalFile
         val candidate = File(rootCanonical, child).canonicalFile
         if (candidate != rootCanonical && !candidate.path.startsWith(rootCanonical.path + File.separator)) {

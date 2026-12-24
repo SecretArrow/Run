@@ -20,6 +20,10 @@ object Sha256 {
         return ofBytes(digest.digest())
     }
 
+    /**
+     * Hex-encodes a raw digest (the output of [MessageDigest.digest]). This
+     * is NOT a hash function — use [ofStream] to hash data.
+     */
     fun ofBytes(bytes: ByteArray): String =
         bytes.joinToString("") { "%02x".format(it) }
 }
