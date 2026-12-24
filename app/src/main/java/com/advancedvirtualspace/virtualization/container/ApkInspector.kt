@@ -241,7 +241,7 @@ class ApkInspector @Inject constructor(
     }
 
     /**
-     * Distinct ABIs that carry at least one `lib/<abi>/*.so` entry, base APK
+     * Distinct ABIs that carry at least one lib/ABI native-lib entry, base APK
      * first. Unreadable files contribute nothing (logged) — the same file was
      * usually readable for the framework parse, so this only fires on
      * corrupted sets that fail elsewhere too.

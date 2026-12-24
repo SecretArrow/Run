@@ -175,7 +175,7 @@ class InstanceInstaller @Inject constructor() {
         }
     }
 
-    /** One entry per `lib/<abi>/*.so` zip member, remembered with its file. */
+    /** One native-lib zip member (ABI + file name), remembered with its file. */
     private class NativeEntry(val apk: File, val name: String)
 
     /**
