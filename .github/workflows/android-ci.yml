@@ -126,6 +126,13 @@ jobs:
       - name: Setup Gradle (with dependency caching)
         uses: gradle/actions/setup-gradle@v3
 
+      # Compile EVERYTHING before the emulator starts: the TCG emulator
+      # starves and dies when a full Kotlin build runs alongside it on a
+      # 2-core runner (observed: "No compatible devices connected").
+      - name: Pre-build so the emulator never waits on Gradle
+        run: |
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :probeapp:assembleDebug --stacktrace
+
       - name: Run instrumented E2E tests + two-phase restart persistence
         uses: reactivecircus/android-emulator-runner@v2
         with:

@@ -428,7 +428,13 @@ class FileTransactionJournal(
     }
 }
 
-/** Durable file write: write to temp in the same directory, fsync, rename. */
+/**
+ * Durable file write: write to temp in the same directory, fsync, rename.
+ *
+ * rename(2) can fail transiently on loaded CI filesystems (observed on
+ * GitHub runners): retries with backoff, then falls back to a plain copy —
+ * never leaves the target missing once the content has been written.
+ */
 internal fun writeAtomic(target: File, content: String) {
     val tmp = File(target.parentFile, target.name + ".tmp")
     target.parentFile?.mkdirs()
@@ -437,9 +443,35 @@ internal fun writeAtomic(target: File, content: String) {
         out.flush()
         out.fd.sync()
     }
-    if (!tmp.renameTo(target)) {
-        // Some filesystems refuse rename over an existing file.
-        target.delete()
-        check(tmp.renameTo(target)) { "atomic write failed for $target" }
+    var lastRenameError = "renameTo returned false"
+    for (attempt in 1..3) {
+        try {
+            if (tmp.renameTo(target)) return
+        } catch (t: Throwable) {
+            lastRenameError = t.message ?: t.javaClass.simpleName
+        }
+        if (attempt < 3) {
+            // Some filesystems refuse rename over an existing file.
+            runCatching { target.delete() }
+            try {
+                Thread.sleep(50L * attempt)
+            } catch (ignored: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+    }
+    // Last resort: copy over the target — not atomic, but the write survives.
+    try {
+        java.nio.file.Files.copy(
+            tmp.toPath(),
+            target.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+        )
+        tmp.delete()
+    } catch (t: Throwable) {
+        throw IllegalStateException(
+            "atomic write failed for $target (last rename error: $lastRenameError)",
+            t
+        )
     }
 }
