@@ -5,6 +5,13 @@ plugins {
     id("com.google.dagger.hilt.android")
 }
 
+// Required by Hilt + kapt: without it, stub generation can emit
+// @error.NonExistentClass for injectable fields in androidTest sources
+// ("NonExistentClass cannot be converted to Annotation").
+kapt {
+    correctErrorTypes = true
+}
+
 android {
     namespace = "com.advancedvirtualspace"
     compileSdk = 35
@@ -168,6 +175,9 @@ dependencies {
     androidTestImplementation("androidx.test:core-ktx:1.5.0")
     androidTestImplementation("com.google.dagger:hilt-android-testing:2.48")
     kaptAndroidTest("com.google.dagger:hilt-compiler:2.48")
+    // Explicit (normally transitive): the kapt javac phase failed to resolve
+    // @Inject in androidTest sources without it on this classpath.
+    androidTestImplementation("javax.inject:javax.inject:1")
     androidTestImplementation("androidx.work:work-testing:2.9.1")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     androidTestImplementation("androidx.room:room-testing:2.6.1")
