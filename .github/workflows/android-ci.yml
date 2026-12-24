@@ -144,8 +144,14 @@ jobs:
           cores: 2
           emulator-boot-timeout: 1800
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -no-audio"
-          script: |
-            ./gradlew connectedDebugAndroidTest --stacktrace
+        script: |
+          # A 4GB gradle daemon + the TCG emulator exceed the runner's RAM —
+          # the OOM killer shoots the emulator ("No compatible devices
+          # connected"). The build is fully pre-built, so a small heap is
+          # enough; cap the daemon while the emulator is alive.
+          ./gradlew connectedDebugAndroidTest --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8" \
+            -Dkotlin.daemon.jvmargs="-Xmx1024m"
 
             echo "== Two-phase REAL process-restart persistence run =="
             PHASE_ONE_STATUS=0
