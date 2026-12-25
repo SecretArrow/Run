@@ -163,6 +163,21 @@ object LoadedApkInjector {
             .apply { isAccessible = true }
         loaderField.set(loadedApk, classLoader)
 
+        // Seed the lazy java-context loader: makeApplication() calls
+        // initializeJavaContextClassLoader(), which asks the SYSTEM
+        // PackageManager for mPackageName — a package that is deliberately
+        // NOT installed, and API 29..31 dereference the returned null
+        // PackageInfo (NPE crashes the process). Pre-seeding the field skips
+        // that query entirely; the plugin's own loader is exactly the right
+        // java-context loader for its APK.
+        val javaLoaderField = try {
+            loadedApkClass.getDeclaredField("mJavaContextClassLoader")
+                .apply { isAccessible = true }
+        } catch (t: NoSuchFieldException) {
+            null
+        }
+        javaLoaderField?.let { f -> if (f.get(loadedApk) == null) f.set(loadedApk, classLoader) }
+
         // Register in the ActivityThread caches so activity creation for
         // this package picks up our instance-scoped LoadedApk. The caches
         // hold WeakReference values (framework casts every entry to
