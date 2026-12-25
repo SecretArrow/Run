@@ -39,8 +39,16 @@ object AtmHook {
             val singletonClass = Class.forName("android.util.Singleton")
             val mInstanceField = singletonClass.getDeclaredField("mInstance")
                 .apply { isAccessible = true }
-            val original = mInstanceField.get(singleton)
-                ?: throw IllegalStateException("ATM singleton has no instance yet")
+            var original = mInstanceField.get(singleton)
+            if (original == null) {
+                // Fresh process (restart tests): nothing has asked the ATM
+                // singleton yet, so mInstance is still null. Force creation —
+                // Singleton.get() resolves the binder itself.
+                singletonClass.getDeclaredMethod("get").apply { isAccessible = true }
+                    .invoke(singleton)
+                original = mInstanceField.get(singleton)
+            }
+            original ?: throw IllegalStateException("ATM singleton could not be created")
             if (firstOriginal == null) firstOriginal = original
             // Re-assert: ours in place AND bound to THIS controller. Each Hilt
             // test class builds a fresh graph -> fresh controller, so identity

@@ -36,8 +36,15 @@ object PmHook {
             val activityThreadClass = Class.forName("android.app.ActivityThread")
             val field = activityThreadClass.getDeclaredField("sPackageManager")
                 .apply { isAccessible = true }
-            val original = field.get(null)
-                ?: throw IllegalStateException("sPackageManager not set yet")
+            var original = field.get(null)
+            if (original == null) {
+                // Fresh process: force ActivityThread.getPackageManager() to
+                // create the binder stub before wrapping it.
+                activityThreadClass.getDeclaredMethod("getPackageManager")
+                    .apply { isAccessible = true }.invoke(null)
+                original = field.get(null)
+            }
+            original ?: throw IllegalStateException("sPackageManager could not be created")
             if (firstOriginal == null) firstOriginal = original
             // Re-assert: ours in place AND bound to THIS controller (fresh
             // Hilt test graphs create fresh controllers).
