@@ -164,9 +164,13 @@ object LoadedApkInjector {
         loaderField.set(loadedApk, classLoader)
 
         // Register in the ActivityThread caches so activity creation for
-        // this package picks up our instance-scoped LoadedApk.
-        packages[spec.packageName] = loadedApk
-        resPackages[spec.packageName] = loadedApk
+        // this package picks up our instance-scoped LoadedApk. The caches
+        // hold WeakReference values (framework casts every entry to
+        // WeakReference in getPackageInfo — a raw LoadedApk here crashes
+        // the whole process with a ClassCastException on the next launch);
+        // InjectedRuntime keeps the strong reference alive.
+        packages[spec.packageName] = java.lang.ref.WeakReference(loadedApk)
+        resPackages[spec.packageName] = java.lang.ref.WeakReference(loadedApk)
 
         EngineLog.i(
             "LoadedApkInjector",
