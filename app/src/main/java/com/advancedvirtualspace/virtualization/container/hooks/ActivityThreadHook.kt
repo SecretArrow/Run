@@ -43,6 +43,10 @@ object ActivityThreadHook {
             val previous = callbackField.get(handler) as? Handler.Callback
             if (previous !is EngineHCallback) {
                 callbackField.set(handler, EngineHCallback(previous, controller))
+                EngineLog.w(
+                    "ActivityThreadHook",
+                    "H callback had been REPLACED by ${previous?.javaClass?.name} — re-wrapped"
+                )
             }
 
             // 2) Wrap instrumentation to track plugin activity lifecycles.
@@ -76,6 +80,7 @@ class EngineHCallback(
 ) : Handler.Callback {
     override fun handleMessage(msg: android.os.Message): Boolean {
         if (msg.what == EXECUTE_TRANSACTION) {
+            EngineLog.d("ActivityThreadHook", "EXECUTE_TRANSACTION delivered to our callback")
             try {
                 controller.onClientTransaction(msg.obj)
             } catch (t: Throwable) {

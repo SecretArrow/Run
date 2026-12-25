@@ -256,6 +256,7 @@ class EngineLaunchController @Inject constructor(
             EngineLog.w("EngineLaunch", "getCallbacks failed", t)
             null
         } ?: return
+        EngineLog.d("EngineLaunch", "TXN seen with ${callbacks.size} callback(s)")
         for (item in callbacks) {
             if (item == null) continue
             if (item.javaClass.name != "android.app.servertransaction.LaunchActivityItem") continue
@@ -271,9 +272,18 @@ class EngineLaunchController @Inject constructor(
             EngineLog.e("EngineLaunch", "mIntent field missing", t)
             return
         }
-        val stubIntent = intentField.get(item) as? Intent ?: return
-        val token = stubIntent.getStringExtra(EXTRA_STUB_TOKEN) ?: return
-        val pending = pendings.remove(token) ?: return
+        val stubIntent = intentField.get(item) as? Intent ?: run {
+            EngineLog.d("EngineLaunch", "swap: item intent is not an Intent — skipping")
+            null
+        } ?: return
+        val token = stubIntent.getStringExtra(EXTRA_STUB_TOKEN) ?: run {
+            EngineLog.d("EngineLaunch", "swap: launch item carries no stub token — skipping")
+            null
+        } ?: return
+        val pending = pendings.remove(token) ?: run {
+            EngineLog.d("EngineLaunch", "swap: token ${token.take(8)}… not in pendings — skipping")
+            null
+        } ?: return
 
         val realIntent = pending.realIntent
         realIntent.setExtrasClassLoader(pending.runtime.injected.classLoader)

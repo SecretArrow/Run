@@ -237,6 +237,10 @@ class ContainerEngine @Inject constructor(
             )
             val runningComponent = options.component ?: runtime.launcherComponent
                 ?: runtime.activityInfos.keys.firstOrNull()
+            // Re-assert the main-thread swap hook ON THE MAIN THREAD right
+            // before the launch: it can be replaced between launches, and a
+            // background-thread re-install races the main looper.
+            withContext(Dispatchers.Main) { controller.ensureHooksInstalled() }
             context.startActivity(stubIntent)
 
             // Wait (bounded) until the activity actually reports creation, so
