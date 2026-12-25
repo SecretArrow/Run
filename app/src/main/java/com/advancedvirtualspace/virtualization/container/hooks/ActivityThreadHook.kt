@@ -12,9 +12,10 @@ import com.advancedvirtualspace.core.util.EngineLog
  * Main-thread hook on ActivityThread.mH (EXECUTE_TRANSACTION) plus an
  * [EngineInstrumentation] that observes plugin activity lifecycles.
  */
-object ActivityThreadHook {
+/** ClientTransaction message id on ActivityThread's H handler (API 28+). */
+private const val EXECUTE_TRANSACTION = 159
 
-    private const val EXECUTE_TRANSACTION = 159
+object ActivityThreadHook {
 
     @Volatile
     private var installed = false
