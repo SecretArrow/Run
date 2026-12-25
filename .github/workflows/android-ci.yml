@@ -80,7 +80,9 @@ jobs:
             echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Signing configured."
           else
-            echo "Signing secrets not configured; release will be unsigned."
+            echo "Signing secrets are NOT configured — refusing to build."
+            echo "A public release must never ship unsigned APKs silently."
+            exit 1
           fi
 
       - name: Build all APKs (app debug + release, probe app)
@@ -203,6 +205,17 @@ jobs:
             cp "$apk" "dist/Run_${VERSION}_${ABI}.apk"
           done
           ls -la dist/
+          # Never publish a partial or empty release.
+          COUNT=$(find dist -name 'Run_*.apk' | wc -l)
+          if [ "$COUNT" -ne 4 ] \
+             || [ ! -f "dist/Run_${VERSION}_arm64-v8a.apk" ] \
+             || [ ! -f "dist/Run_${VERSION}_armeabi-v7a.apk" ] \
+             || [ ! -f "dist/Run_${VERSION}_x86.apk" ] \
+             || [ ! -f "dist/Run_${VERSION}_x86_64.apk" ]; then
+            echo "Expected exactly 4 ABI APKs (found $COUNT) — aborting release."
+            ls -la dist/
+            exit 1
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

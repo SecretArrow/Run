@@ -5,13 +5,13 @@ A powerful Android multi-instance virtualization platform that runs multiple ind
 ## Features
 
 - **Application Library** — import APKs, browse and search installed applications, view package information and instance counts.
-- **Instance Manager** — create, launch, stop, and delete virtual instances per application, with per-instance storage and RAM reporting.
+- **Instance Manager** — create, launch, stop, and delete virtual instances per application, with per-instance storage reporting and a per-app compatibility report.
 - **Dashboard** — total apps, total/running instances, storage usage, RAM monitoring, and quick actions.
 - **Virtualization Settings** — backend status, compatibility status, root-mode toggle, device capabilities.
 - **Backup Center** — create, inspect, restore, and delete backups with integrity status.
 - **Performance Center** — CPU/RAM/storage/battery monitoring and resource bars.
-- **Diagnostics** — diagnostic overview, results, storage integrity, and compatibility report.
-- **Crash Recovery** — service that monitors instances, logs crashes, and performs recovery without discarding valid data.
+- **Diagnostics** — diagnostic overview, results, storage integrity, and crash/recovery logs.
+- **Crash Recovery** — startup and boot-triggered recovery passes with in-app monitoring, crash logging, and repair without discarding valid data.
 - **Data Isolation** — every instance gets a permanent UUID and independent persistent storage managed through Room-backed metadata.
 
 ## Technology
