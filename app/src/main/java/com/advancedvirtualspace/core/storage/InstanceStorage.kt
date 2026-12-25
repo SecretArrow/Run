@@ -76,7 +76,12 @@ interface InstanceStorage {
     fun availableBytes(): Long
 
     /** Deep integrity check for one instance. */
-    fun verifyIntegrity(uuid: String): IntegrityResult
+    /**
+     * Checks the instance tree's health. [ongoingOperation] names a journal
+     * that is legitimately open RIGHT NOW (the caller's own transaction) and
+     * must not be reported as an interrupted operation.
+     */
+    fun verifyIntegrity(uuid: String, ongoingOperation: String? = null): IntegrityResult
 
     fun writeInstanceMeta(uuid: String, meta: InstanceMeta)
 

@@ -217,7 +217,7 @@ class FileInstanceStorage @Inject constructor(
     // Integrity
     // ------------------------------------------------------------------
 
-    override fun verifyIntegrity(uuid: String): IntegrityResult {
+    override fun verifyIntegrity(uuid: String, ongoingOperation: String?): IntegrityResult {
         val problems = mutableListOf<String>()
         val dir = instanceDir(uuid)
         if (!dir.isDirectory) {
@@ -236,8 +236,10 @@ class FileInstanceStorage @Inject constructor(
         val dataDir = dataDir(uuid)
         if (!dataDir.isDirectory) problems.add("data/ directory missing")
 
-        // Torn journal presence is reported as a problem (recovery decides what to do).
-        val torn = readJournals(uuid).filter { !it.committed && !it.aborted }
+        // Torn journal presence is reported as a problem (recovery decides
+        // what to do) — except the caller's own currently-open transaction.
+        val torn = readJournals(uuid)
+            .filter { !it.committed && !it.aborted && it.operation != ongoingOperation }
         if (torn.isNotEmpty()) {
             problems.add("interrupted operation: ${torn.joinToString { it.operation }}")
         }

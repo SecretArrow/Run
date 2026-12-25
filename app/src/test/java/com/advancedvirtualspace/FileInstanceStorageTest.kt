@@ -292,6 +292,14 @@ class FileInstanceStorageTest {
         val result = storage.verifyIntegrity(uuid)
         assertFalse(result.healthy)
         assertTrue(result.problems.any { it.startsWith("interrupted operation: install") })
+
+        // The caller's own open transaction must NOT be reported as torn —
+        // InstanceManager verifies the tree mid-install before committing.
+        val whileInstalling = storage.verifyIntegrity(uuid, ongoingOperation = "install")
+        assertFalse(
+            "own open journal must not count as interrupted",
+            whileInstalling.problems.any { it.startsWith("interrupted operation") }
+        )
     }
 
     @Test

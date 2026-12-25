@@ -190,7 +190,9 @@ class InstanceManager @Inject constructor(
             }
             journal.stepDone("install-apk")
 
-            val integrity = storage.verifyIntegrity(uuid)
+            // Exclude our own open journal: this check validates the TREE,
+            // not the transaction that is still in progress.
+            val integrity = storage.verifyIntegrity(uuid, OP_INSTALL)
             if (!integrity.healthy) {
                 throw IllegalStateException("Integrity check failed: ${integrity.problems.joinToString()}")
             }
@@ -252,7 +254,7 @@ class InstanceManager @Inject constructor(
                         it.copy(uuid = newUuid, displayName = name, createdAtMs = System.currentTimeMillis())
                     )
                 }
-                val integrity = storage.verifyIntegrity(newUuid)
+                val integrity = storage.verifyIntegrity(newUuid, OP_DUPLICATE)
                 if (!integrity.healthy) {
                     throw IllegalStateException("Copy failed integrity: ${integrity.problems.joinToString()}")
                 }
@@ -527,7 +529,7 @@ class InstanceManager @Inject constructor(
                 if (install.isFailure) throw install.exceptionOrNull()!!
                 journal.stepDone("replace-apk")
 
-                val integrity = storage.verifyIntegrity(uuid)
+                val integrity = storage.verifyIntegrity(uuid, OP_UPGRADE)
                 if (!integrity.healthy) {
                     throw IllegalStateException("Integrity check after upgrade failed")
                 }
