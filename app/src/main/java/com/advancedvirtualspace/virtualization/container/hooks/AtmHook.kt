@@ -20,8 +20,9 @@ object AtmHook {
     @Volatile
     private var installed = false
 
+    private var lastProxy: Any? = null
+
     fun install(controller: EngineLaunchController): Boolean {
-        if (installed) return true
         if (!HiddenApiBypass.exemptAll()) return false
         return try {
             val atmClass = Class.forName("android.app.ActivityTaskManager")
@@ -36,6 +37,7 @@ object AtmHook {
                 .apply { isAccessible = true }
             val original = mInstanceField.get(singleton)
                 ?: throw IllegalStateException("ATM singleton has no instance yet")
+            if (original === lastProxy) return true  // re-assert: ours still in place
 
             val iAtmClass = Class.forName("android.app.IActivityTaskManager")
             val proxy = Proxy.newProxyInstance(
@@ -44,6 +46,7 @@ object AtmHook {
                 AtmHandler(original, controller)
             )
             mInstanceField.set(singleton, proxy)
+            lastProxy = proxy
             installed = true
             EngineLog.i("AtmHook", "IActivityTaskManager proxy installed")
             true

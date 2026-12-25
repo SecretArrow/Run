@@ -24,8 +24,9 @@ object PmHook {
     @Volatile
     private var installed = false
 
+    private var lastProxy: Any? = null
+
     fun install(controller: EngineLaunchController): Boolean {
-        if (installed) return true
         if (!HiddenApiBypass.exemptAll()) return false
         return try {
             val activityThreadClass = Class.forName("android.app.ActivityThread")
@@ -33,6 +34,7 @@ object PmHook {
                 .apply { isAccessible = true }
             val original = field.get(null)
                 ?: throw IllegalStateException("sPackageManager not set yet")
+            if (original === lastProxy) return true  // re-assert: ours still in place
 
             val iPmClass = Class.forName("android.content.pm.IPackageManager")
             val proxy = Proxy.newProxyInstance(
@@ -41,6 +43,7 @@ object PmHook {
                 PmHandler(original, controller)
             )
             field.set(null, proxy)
+            lastProxy = proxy
             installed = true
             EngineLog.i("PmHook", "IPackageManager proxy installed")
             true

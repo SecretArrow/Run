@@ -20,7 +20,10 @@ object ActivityThreadHook {
     private var installed = false
 
     fun install(controller: EngineLaunchController): Boolean {
-        if (installed) return true
+        // NOTE: intentionally NOT short-circuited on `installed` — the
+        // E2E suite showed our callback/instrumentation get REPLACED again
+        // by the test tooling after the first launch, so every launch
+        // re-asserts (idempotent identity checks below).
         if (!HiddenApiBypass.exemptAll()) return false
         return try {
             val activityThreadClass = Class.forName("android.app.ActivityThread")
@@ -37,19 +40,9 @@ object ActivityThreadHook {
                 .apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
             val previous = callbackField.get(handler) as? Handler.Callback
-            callbackField.set(
-                handler,
-                Handler.Callback { msg ->
-                    if (msg.what == EXECUTE_TRANSACTION) {
-                        try {
-                            controller.onClientTransaction(msg.obj)
-                        } catch (t: Throwable) {
-                            EngineLog.e("ActivityThreadHook", "Transaction swap failed", t)
-                        }
-                    }
-                    previous?.handleMessage(msg) ?: false
-                }
-            )
+            if (previous !is EngineHCallback) {
+                callbackField.set(handler, EngineHCallback(previous, controller))
+            }
 
             // 2) Wrap instrumentation to track plugin activity lifecycles.
             val instrumentationField = activityThreadClass
@@ -68,6 +61,27 @@ object ActivityThreadHook {
             EngineLog.e("ActivityThreadHook", "Install failed", t)
             false
         }
+    }
+}
+
+/**
+ * [Handler.Callback] that intercepts EXECUTE_TRANSACTION and lets the
+ * controller swap stub launches back to real plugin launches. Identity
+ * checkable (is EngineHCallback) so re-assertion never double-wraps.
+ */
+class EngineHCallback(
+    private val previous: Handler.Callback?,
+    private val controller: EngineLaunchController
+) : Handler.Callback {
+    override fun handleMessage(msg: android.os.Message): Boolean {
+        if (msg.what == EXECUTE_TRANSACTION) {
+            try {
+                controller.onClientTransaction(msg.obj)
+            } catch (t: Throwable) {
+                EngineLog.e("ActivityThreadHook", "Transaction swap failed", t)
+            }
+        }
+        return previous?.handleMessage(msg) ?: false
     }
 }
 

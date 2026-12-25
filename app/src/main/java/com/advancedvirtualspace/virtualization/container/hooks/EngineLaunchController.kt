@@ -74,11 +74,14 @@ class EngineLaunchController @Inject constructor(
     fun isInjectedPackage(packageName: String): Boolean =
         runtimesByPackage.containsKey(packageName)
 
-    /** Installs both binder and main-thread hooks (idempotent). */
+    /**
+     * Installs all binder and main-thread hooks (idempotent AND re-asserting:
+     * the E2E suite showed the framework/test tooling can replace our
+     * callback or binder proxies after the first launch, so every launch
+     * re-checks and re-installs what is missing).
+     */
     fun ensureHooksInstalled(): Boolean {
-        if (hooksInstalledFlag.get()) return true
         synchronized(hooksInstalledFlag) {
-            if (hooksInstalledFlag.get()) return true
             val okAtm = AtmHook.install(this)
             val okH = ActivityThreadHook.install(this)
             val okPm = PmHook.install(this)
