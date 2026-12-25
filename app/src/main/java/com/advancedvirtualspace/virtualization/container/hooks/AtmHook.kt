@@ -21,6 +21,10 @@ object AtmHook {
     private var installed = false
 
     private var lastProxy: Any? = null
+    private var lastController: EngineLaunchController? = null
+
+    /** The REAL binder, captured on first install; never wrap proxies over proxies. */
+    private var firstOriginal: Any? = null
 
     fun install(controller: EngineLaunchController): Boolean {
         if (!HiddenApiBypass.exemptAll()) return false
@@ -37,16 +41,21 @@ object AtmHook {
                 .apply { isAccessible = true }
             val original = mInstanceField.get(singleton)
                 ?: throw IllegalStateException("ATM singleton has no instance yet")
-            if (original === lastProxy) return true  // re-assert: ours still in place
+            if (firstOriginal == null) firstOriginal = original
+            // Re-assert: ours in place AND bound to THIS controller. Each Hilt
+            // test class builds a fresh graph -> fresh controller, so identity
+            // must include the controller, not just the proxy.
+            if (original === lastProxy && lastController === controller) return true
 
             val iAtmClass = Class.forName("android.app.IActivityTaskManager")
             val proxy = Proxy.newProxyInstance(
                 atmClass.classLoader,
                 arrayOf(iAtmClass),
-                AtmHandler(original, controller)
+                AtmHandler(firstOriginal!!, controller)
             )
             mInstanceField.set(singleton, proxy)
             lastProxy = proxy
+            lastController = controller
             installed = true
             EngineLog.i("AtmHook", "IActivityTaskManager proxy installed")
             true

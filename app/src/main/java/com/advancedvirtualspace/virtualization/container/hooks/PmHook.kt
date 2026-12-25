@@ -25,6 +25,10 @@ object PmHook {
     private var installed = false
 
     private var lastProxy: Any? = null
+    private var lastController: EngineLaunchController? = null
+
+    /** The REAL binder, captured on first install; never wrap proxies over proxies. */
+    private var firstOriginal: Any? = null
 
     fun install(controller: EngineLaunchController): Boolean {
         if (!HiddenApiBypass.exemptAll()) return false
@@ -34,16 +38,20 @@ object PmHook {
                 .apply { isAccessible = true }
             val original = field.get(null)
                 ?: throw IllegalStateException("sPackageManager not set yet")
-            if (original === lastProxy) return true  // re-assert: ours still in place
+            if (firstOriginal == null) firstOriginal = original
+            // Re-assert: ours in place AND bound to THIS controller (fresh
+            // Hilt test graphs create fresh controllers).
+            if (original === lastProxy && lastController === controller) return true
 
             val iPmClass = Class.forName("android.content.pm.IPackageManager")
             val proxy = Proxy.newProxyInstance(
                 iPmClass.classLoader,
                 arrayOf(iPmClass),
-                PmHandler(original, controller)
+                PmHandler(firstOriginal!!, controller)
             )
             field.set(null, proxy)
             lastProxy = proxy
+            lastController = controller
             installed = true
             EngineLog.i("PmHook", "IPackageManager proxy installed")
             true

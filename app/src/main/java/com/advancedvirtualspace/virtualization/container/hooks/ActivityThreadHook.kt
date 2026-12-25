@@ -41,11 +41,17 @@ object ActivityThreadHook {
                 .apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
             val previous = callbackField.get(handler) as? Handler.Callback
-            if (previous !is EngineHCallback) {
-                callbackField.set(handler, EngineHCallback(previous, controller))
+            if (previous !is EngineHCallback || previous.controller !== controller) {
+                // Either a foreign callback, or OUR callback still holding a
+                // STALE controller from a previous Hilt test graph (each test
+                // class builds a fresh graph -> fresh @Singleton controller).
+                // Unwrap so we never chain EngineHCallback over EngineHCallback.
+                val underlying = (previous as? EngineHCallback)?.unwrap() ?: previous
+                callbackField.set(handler, EngineHCallback(underlying, controller))
                 EngineLog.w(
                     "ActivityThreadHook",
-                    "H callback had been REPLACED by ${previous?.javaClass?.name} — re-wrapped"
+                    "H callback re-wrapped for THIS controller " +
+                        "(previous was ${previous?.javaClass?.name})"
                 )
             }
 
@@ -55,7 +61,9 @@ object ActivityThreadHook {
                 .apply { isAccessible = true }
             val currentInstrumentation =
                 instrumentationField.get(current) as? Instrumentation
-            if (currentInstrumentation !is EngineInstrumentation) {
+            if (currentInstrumentation !is EngineInstrumentation ||
+                currentInstrumentation.controller !== controller
+            ) {
                 instrumentationField.set(current, EngineInstrumentation(controller))
             }
 
@@ -76,8 +84,12 @@ object ActivityThreadHook {
  */
 class EngineHCallback(
     private val previous: Handler.Callback?,
-    private val controller: EngineLaunchController
+    val controller: EngineLaunchController
 ) : Handler.Callback {
+
+    /** The callback underneath us (null if we are the first). */
+    fun unwrap(): Handler.Callback? = previous
+
     override fun handleMessage(msg: android.os.Message): Boolean {
         if (msg.what == EXECUTE_TRANSACTION) {
             EngineLog.d("ActivityThreadHook", "EXECUTE_TRANSACTION delivered to our callback")
@@ -97,7 +109,7 @@ class EngineHCallback(
  * default implementation.
  */
 class EngineInstrumentation(
-    private val controller: EngineLaunchController
+    val controller: EngineLaunchController
 ) : Instrumentation() {
 
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
