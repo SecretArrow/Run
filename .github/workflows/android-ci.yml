@@ -156,11 +156,13 @@ jobs:
           script: |
             # This action executes the script LINE BY LINE: no multi-line
             # continuations, no variables carried across lines — and a FAILING
-            # INTERMEDIATE LINE DOES NOT STOP THE SCRIPT (observed: the suite
-            # failed 9 tests yet the step stayed green). Each phase therefore
-            # records its exit code in a file, and the LAST line of the script
+            # INTERMEDIATE LINE DOES NOT STOP THE SCRIPT. Each phase therefore
+            # records its verdict in a file, and the LAST line of the script
             # delivers the aggregate verdict — the action takes the final
-            # line's exit code as the step result.
+            # line's exit code as the step result. NOTE: "adb shell am
+            # instrument" does NOT propagate am's exit code through adb, so
+            # the verdict is derived from the instrumented output itself
+            # (JUnit prints a bare "OK (N tests)" line only on full success).
             #
             # The TCG emulator (no KVM) is fragile: forking ANY gradle JVM
             # while it runs made adb drop the device ("No compatible devices
@@ -168,13 +170,19 @@ jobs:
             # with plain adb / am instrument — no JVM involved.
             adb install -r -t app/build/outputs/apk/debug/app-debug.apk
             adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner > full_suite.log 2>&1; echo $? > suite.rc; cat full_suite.log
+            adb shell settings put global hidden_api_policy 1
+            adb shell am instrument -w com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner > full_suite.log 2>&1; cat full_suite.log
+            grep -q "^OK (" full_suite.log && echo 0 > suite.rc || echo 1 > suite.rc
+            adb logcat -d > logcat_suite.log
 
             echo "== Two-phase REAL process-restart persistence run =="
-            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseOne_writeState com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner; echo $? > phase1.rc
+            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseOne_writeState com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner > phase1.log 2>&1; cat phase1.log
+            grep -q "^OK (" phase1.log && echo 0 > phase1.rc || echo 1 > phase1.rc
             adb shell am force-stop com.advancedvirtualspace
             sleep 3
-            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseTwo_verifyAfterRestart com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner; echo $? > phase2.rc
+            adb shell am instrument -w -e class com.advancedvirtualspace.RestartPersistenceTest#phaseTwo_verifyAfterRestart com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner > phase2.log 2>&1; cat phase2.log
+            grep -q "^OK (" phase2.log && echo 0 > phase2.rc || echo 1 > phase2.rc
+            adb logcat -d > logcat_phases.log
             sh -c 'rc=0; for f in suite.rc phase1.rc phase2.rc; do if [ ! -f "$f" ] || [ "$(cat "$f")" != "0" ]; then rc=1; echo "VERDICT FAILED: $f=$(cat "$f" 2>/dev/null)"; fi; done; echo "Restart persistence verification: $( [ $rc -eq 0 ] && echo PASSED || echo FAILED )"; exit $rc'
 
       - name: Upload instrumented test results
@@ -187,6 +195,10 @@ jobs:
             suite.rc
             phase1.rc
             phase2.rc
+            phase1.log
+            phase2.log
+            logcat_suite.log
+            logcat_phases.log
           if-no-files-found: warn
           retention-days: 14
 

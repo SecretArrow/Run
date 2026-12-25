@@ -108,12 +108,16 @@ class AppRepository(private val appDao: AppDao) {
 
     suspend fun getTotalAppCount(): Int = appDao.getTotalAppCount()
 
-    suspend fun saveApp(app: AppEntity) {
+    /** Upserts and returns the entity carrying its database id. */
+    suspend fun saveApp(app: AppEntity): AppEntity {
         val existing = appDao.getAppByPackageName(app.packageName)
-        if (existing != null) {
-            appDao.updateApp(app.copy(id = existing.id))
+        return if (existing != null) {
+            val updated = app.copy(id = existing.id)
+            appDao.updateApp(updated)
+            updated
         } else {
-            appDao.insertApp(app)
+            val id = appDao.insertApp(app)
+            app.copy(id = id)
         }
     }
 }

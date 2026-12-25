@@ -69,7 +69,8 @@ class ContainerEngine @Inject constructor(
             available = available,
             availabilityNote = when {
                 hiddenOk -> "Ready on Android $sdk"
-                else -> "Hidden API exemptions are rejected on this framework build"
+                else -> "Hidden API exemptions are rejected on this framework build" +
+                    " (${HiddenApiBypass.lastError?.let { e -> e.javaClass.simpleName + ": " + e.message } ?: "no error captured"})"
             },
             requiresRoot = false,
             supportsActivities = available,

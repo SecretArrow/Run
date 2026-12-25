@@ -189,9 +189,9 @@ class AppImporter @Inject constructor(
             applicationName = parsed.applicationName,
             metadata = registered.toJson()
         )
-        appRepository.saveApp(entity)
+        val saved = appRepository.saveApp(entity)
         EngineLog.i(TAG, "Imported ${parsed.packageName} v${parsed.versionName ?: "?"} (${registered.abis})")
-        return Result.success(entity)
+        return Result.success(saved)
     }
 
     private fun listRel(dir: File): List<String> =

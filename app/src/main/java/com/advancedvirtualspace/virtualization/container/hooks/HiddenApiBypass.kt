@@ -18,6 +18,11 @@ object HiddenApiBypass {
     @Volatile
     private var success = false
 
+    /** The failure that made the last exemption attempt fail, for UI/test diagnostics. */
+    @Volatile
+    var lastError: Throwable? = null
+        private set
+
     /** Idempotent; returns true when exemptions are in place. */
     fun exemptAll(): Boolean {
         if (success) return true
@@ -50,6 +55,7 @@ object HiddenApiBypass {
                 EngineLog.i("HiddenApi", "Hidden API exemptions installed")
                 true
             } catch (t: Throwable) {
+                lastError = t
                 EngineLog.e("HiddenApi", "Failed to exempt hidden APIs — engine will be unavailable", t)
                 false
             }
