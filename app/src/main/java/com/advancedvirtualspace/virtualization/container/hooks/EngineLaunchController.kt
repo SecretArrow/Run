@@ -70,6 +70,10 @@ class EngineLaunchController @Inject constructor(
     val hostPackageName: String get() = hostContext.packageName
     val hooksInstalled: Boolean get() = hooksInstalledFlag.get()
 
+    /** True for packages with an injected runtime (plugin packages). */
+    fun isInjectedPackage(packageName: String): Boolean =
+        runtimesByPackage.containsKey(packageName)
+
     /** Installs both binder and main-thread hooks (idempotent). */
     fun ensureHooksInstalled(): Boolean {
         if (hooksInstalledFlag.get()) return true
@@ -77,8 +81,9 @@ class EngineLaunchController @Inject constructor(
             if (hooksInstalledFlag.get()) return true
             val okAtm = AtmHook.install(this)
             val okH = ActivityThreadHook.install(this)
-            hooksInstalledFlag.set(okAtm && okH)
-            return okAtm && okH
+            val okPm = PmHook.install(this)
+            hooksInstalledFlag.set(okAtm && okH && okPm)
+            return okAtm && okH && okPm
         }
     }
 
