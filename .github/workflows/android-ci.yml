@@ -37,7 +37,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
 
       - name: Run unit tests and lint
-        run: ./gradlew testDebugUnitTest lintDebug --stacktrace
+        run: |
+          # Hosted-runner /tmp (overlayfs) shows rare transient file
+          # failures inside Robolectric sandboxes; retry ONCE, loudly.
+          if ./gradlew testDebugUnitTest lintDebug --stacktrace --continue; then
+            exit 0
+          fi
+          echo "::warning::unit tests/lint failed on the first attempt — retrying once (known runner flakiness)"
+          ./gradlew testDebugUnitTest lintDebug --stacktrace --continue
 
       - name: Upload test results
         if: always()

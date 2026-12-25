@@ -78,12 +78,27 @@ class FileInstanceStorage @Inject constructor(
     override fun readInstanceMeta(uuid: String): InstanceMeta? {
         val f = File(instanceDir(uuid), META_FILE)
         if (!f.isFile) return null
-        return try {
-            InstanceMeta.fromJson(f.readText())
-        } catch (t: Throwable) {
-            EngineLog.w(TAG, "meta.json unreadable for $uuid", t)
-            null
+        // Storage can blip on loaded/overlay filesystems (observed on CI
+        // runners and flaky devices): retry once before declaring the
+        // identity unreadable — marking a healthy instance degraded over a
+        // transient read error would be worse.
+        repeat(2) { attempt ->
+            try {
+                return InstanceMeta.fromJson(f.readText())
+            } catch (t: Throwable) {
+                if (attempt == 0) {
+                    EngineLog.w(TAG, "meta.json read failed for $uuid (retrying)", t)
+                    try {
+                        Thread.sleep(100)
+                    } catch (ignored: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                } else {
+                    EngineLog.w(TAG, "meta.json unreadable for $uuid", t)
+                }
+            }
         }
+        return null
     }
 
     override fun listInstanceUuids(): List<String> =
