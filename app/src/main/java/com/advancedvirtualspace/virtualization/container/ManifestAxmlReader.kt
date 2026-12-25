@@ -1,6 +1,5 @@
 package com.advancedvirtualspace.virtualization.container
 
-import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
 import java.io.InputStream
@@ -20,6 +19,9 @@ import java.util.zip.ZipFile
  * Binary XML format reference: frameworks/base/libs/androidfw/include/
  * androidfw/ResourceTypes.h (ResChunk_header, ResStringPool_header,
  * ResXMLTree_attrExt, ResXMLTree_attribute).
+ *
+ * NOTE: every multi-byte field in the AXML format is LITTLE-ENDIAN —
+ * java.io.DataInputStream reads big-endian and must not be used here.
  */
 object ManifestAxmlReader {
 
@@ -43,6 +45,29 @@ object ManifestAxmlReader {
         val applicationName: String?
     )
 
+    // ------------------------------------------------------------------
+    // Little-endian primitive readers (the AXML format is LE end to end)
+    // ------------------------------------------------------------------
+
+    private fun leU16(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or ((b[off + 1].toInt() and 0xFF) shl 8)
+
+    private fun leU32(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or
+            ((b[off + 1].toInt() and 0xFF) shl 8) or
+            ((b[off + 2].toInt() and 0xFF) shl 16) or
+            ((b[off + 3].toInt() and 0xFF) shl 24)
+
+    private fun u16At(b: ByteArray, off: Int): Int {
+        if (off < 0 || off + 2 > b.size) throw EOFException()
+        return leU16(b, off)
+    }
+
+    private fun u32At(b: ByteArray, off: Int): Int {
+        if (off < 0 || off + 4 > b.size) throw EOFException()
+        return leU32(b, off)
+    }
+
     fun parseFromApk(apkFile: File): ParsedManifest {
         ZipFile(apkFile).use { zip ->
             val entry = zip.getEntry("AndroidManifest.xml")
@@ -54,12 +79,10 @@ object ManifestAxmlReader {
     fun parse(input: InputStream): ParsedManifest {
         val bytes = input.readBytes()
         if (bytes.size < 8) throw EOFException("manifest too small")
-        var dis = DataInputStream(bytes.inputStream())
 
         // File header: ResChunk_header{u16 type=0x0003, u16 headerSize, u32 size}
-        dis.skipBytes(2)
-        dis.readUnsignedShort() // headerSize of file header
-        val fileSize = dis.readInt()
+        val fileHeaderSize = u16At(bytes, 2)
+        val fileSize = u32At(bytes, 4)
         if (fileSize > bytes.size) throw EOFException("truncated manifest")
 
         var strings: Array<String> = emptyArray()
@@ -80,11 +103,9 @@ object ManifestAxmlReader {
 
         var offset = 8
         while (offset + 8 <= fileSize) {
-            dis = DataInputStream(bytes.inputStream())
-            dis.skipBytes(offset)
-            val chunkType = dis.readUnsignedShort()
-            val chunkHeaderSize = dis.readUnsignedShort()
-            val chunkSize = dis.readInt()
+            val chunkType = u16At(bytes, offset)
+            val chunkHeaderSize = u16At(bytes, offset + 2)
+            val chunkSize = u32At(bytes, offset + 4)
             if (chunkSize <= 0 || offset + chunkSize > fileSize) break
 
             when (chunkType) {
@@ -93,10 +114,9 @@ object ManifestAxmlReader {
                 }
 
                 RES_XML_START_NAMESPACE_TYPE -> {
-                    val d = DataInputStream(bytes.inputStream())
-                    d.skipBytes(offset + chunkHeaderSize)
-                    val prefix = strings.getOrNull(d.readInt()) ?: ""
-                    val uri = strings.getOrNull(d.readInt()) ?: ""
+                    val base = offset + chunkHeaderSize
+                    val prefix = strings.getOrNull(u32At(bytes, base)) ?: ""
+                    val uri = strings.getOrNull(u32At(bytes, base + 4)) ?: ""
                     nsByPrefix[prefix] = uri
                 }
 
@@ -152,12 +172,9 @@ object ManifestAxmlReader {
                 }
 
                 RES_XML_END_ELEMENT_TYPE -> {
-                    val d = DataInputStream(bytes.inputStream())
-                    d.skipBytes(offset + chunkHeaderSize)
-                    d.skipBytes(4) // lineNumber
-                    d.skipBytes(4) // comment
-                    d.skipBytes(4) // ns
-                    val nameIdx = d.readInt()
+                    val base = offset + chunkHeaderSize
+                    // ResXMLTree_node ends with endElemExt{ns u32, name u32}
+                    val nameIdx = u32At(bytes, base + 4)
                     val closing = strings.getOrNull(nameIdx) ?: ""
                     if (closing == "intent-filter") {
                         if (filterHasMain && filterHasLauncher && currentActivity != null) {
@@ -198,33 +215,31 @@ object ManifestAxmlReader {
         strings: Array<String>,
         nsByPrefix: Map<String, String>
     ): StartElement? {
-        val dis = DataInputStream(bytes.inputStream())
-        dis.skipBytes(chunkOffset + headerSize)
-        dis.skipBytes(4) // lineNumber
-        dis.skipBytes(4) // comment
-        dis.skipBytes(4) // ns of element
-        val nameIdx = dis.readInt()
-        val attributeStart = dis.readUnsignedShort()
-        val attributeSize = dis.readUnsignedShort()
-        val attributeCount = dis.readUnsignedShort()
-        dis.skipBytes(6) // idIndex, classIndex, styleIndex
+        val base = chunkOffset + headerSize
+        // headerSize covers the chunk header + node ext (lineNumber, comment),
+        // so attrExt starts right at base: {ns u32, name u32, attributeStart u16,
+        // attributeSize u16, attributeCount u16, idIndex u16,
+        // classIndex u16, styleIndex u16}
+        val nameIdx = u32At(bytes, base + 4)
+        val attributeStart = u16At(bytes, base + 8)
+        val attributeSize = u16At(bytes, base + 10)
+        val attributeCount = u16At(bytes, base + 12)
 
         val name = strings.getOrNull(nameIdx) ?: return null
         val attrs = LinkedHashMap<String, String>()
 
-        // attributeStart is relative to the start of ResXMLTree_attrExt
-        // (which begins at chunkOffset + headerSize).
-        val attrsBase = chunkOffset + headerSize + attributeStart
+        // attributeStart is relative to the start of ResXMLTree_attrExt,
+        // which begins at chunkOffset + headerSize.
+        val attrsBase = base + attributeStart
         for (i in 0 until attributeCount) {
-            val a = DataInputStream(bytes.inputStream())
-            a.skipBytes(attrsBase + i * attributeSize)
-            val attrNsIdx = a.readInt()
-            val attrNameIdx = a.readInt()
-            val rawValueIdx = a.readInt()
-            val valueSize = a.readUnsignedShort()
-            a.skipBytes(1) // res0
-            val dataType = a.readUnsignedByte()
-            val data = a.readInt()
+            val p = attrsBase + i * attributeSize
+            // ResXMLTree_attribute{ns u32, name u32, rawValue u32,
+            // typedValue(size u16, res0 u8, dataType u8, data u32)}
+            val attrNsIdx = u32At(bytes, p)
+            val attrNameIdx = u32At(bytes, p + 4)
+            val rawValueIdx = u32At(bytes, p + 8)
+            val dataType = bytes[p + 15].toInt() and 0xFF
+            val data = u32At(bytes, p + 16)
 
             val attrName = strings.getOrNull(attrNameIdx) ?: continue
             val nsUri = if (attrNsIdx != -1) strings.getOrNull(attrNsIdx) else null
@@ -244,21 +259,16 @@ object ManifestAxmlReader {
     }
 
     private fun readStringPool(bytes: ByteArray, chunkOffset: Int, chunkSize: Int): Array<String> {
-        val dis = DataInputStream(bytes.inputStream())
-        dis.skipBytes(chunkOffset)
-        dis.skipBytes(2) // type
-        dis.skipBytes(2) // headerSize
-        dis.skipBytes(4) // chunkSize
-        val stringCount = dis.readInt()
-        val styleCount = dis.readInt()
-        val flags = dis.readInt()
-        val stringsStart = dis.readInt()
-        val stylesStart = dis.readInt()
+        // ResStringPool_header follows the 8-byte chunk header:
+        // {stringCount, styleCount, flags, stringsStart, stylesStart} u32 each.
+        val stringCount = u32At(bytes, chunkOffset + 8)
+        val flags = u32At(bytes, chunkOffset + 16)
+        val stringsStart = u32At(bytes, chunkOffset + 20)
 
         val isUtf8 = (flags and UTF8_FLAG) != 0
         val offsets = IntArray(stringCount)
         for (i in 0 until stringCount) {
-            offsets[i] = dis.readInt()
+            offsets[i] = u32At(bytes, chunkOffset + 28 + i * 4)
         }
 
         val poolStart = chunkOffset + stringsStart
@@ -279,18 +289,18 @@ object ManifestAxmlReader {
                 pos += 1
                 return String(bytes, pos, byteLen, Charsets.UTF_8)
             } else {
-                var len = ((bytes[pos].toInt() and 0xFF) shl 8) or
-                    (bytes[pos + 1].toInt() and 0xFF)
+                var len = ((bytes[pos + 1].toInt() and 0xFF) shl 8) or
+                    (bytes[pos].toInt() and 0xFF)
                 if (len and 0x8000 != 0) {
                     len = ((len and 0x7FFF) shl 16) or
-                        (((bytes[pos + 2].toInt() and 0xFF) shl 8) or
-                            (bytes[pos + 3].toInt() and 0xFF))
+                        (((bytes[pos + 3].toInt() and 0xFF) shl 8) or
+                            (bytes[pos + 2].toInt() and 0xFF))
                     pos += 2
                 }
                 pos += 2
                 val sb = StringBuilder(len)
                 for (i in 0 until len) {
-                    val c = ((bytes[pos + i * 2].toInt() and 0xFF)) or
+                    val c = (bytes[pos + i * 2].toInt() and 0xFF) or
                         ((bytes[pos + i * 2 + 1].toInt() and 0xFF) shl 8)
                     sb.append(c.toChar())
                 }
