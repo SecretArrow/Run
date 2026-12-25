@@ -133,6 +133,50 @@ class EngineLaunchController @Inject constructor(
     }
 
     /**
+     * Registers a pending launch and returns the STUB intent for it.
+     *
+     * The ENGINE'S OWN launches go straight to the stub activity (declared
+     * in the host manifest, therefore always resolvable) — no binder
+     * interception needed for them at all; [ActivityThreadHook] swaps the
+     * stub back to the real component on the main thread. This keeps the
+     * engine launch independent of [AtmHook], which remains as the
+     * interception path for plugin-INITIATED startActivity calls only.
+     */
+    fun buildStubLaunchIntent(
+        runtime: InstanceRuntime,
+        explicitComponent: String? = null,
+        extras: Bundle? = null
+    ): Intent? {
+        val component = explicitComponent
+            ?: runtime.launcherComponent
+            ?: runtime.activityInfos.keys.firstOrNull { runtime.activityInfos[it]?.exported == true }
+            ?: runtime.activityInfos.keys.firstOrNull()
+            ?: return null
+        val info = runtime.activityInfos[component]
+            ?: return null
+        val realIntent = Intent().apply {
+            setComponent(ComponentName(runtime.spec.packageName, component))
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (extras != null) putExtras(extras)
+        }
+        val token = UUID.randomUUID().toString()
+        pendings[token] = PendingLaunch(
+            token = token,
+            runtime = runtime,
+            activityInfo = info,
+            realIntent = realIntent
+        )
+        // Opportunistic cleanup of stale entries.
+        val cutoff = System.currentTimeMillis() - 10 * 60 * 1000
+        pendings.values.removeIf { it.createdAtMs < cutoff }
+        return Intent().apply {
+            setClass(hostContext, StubActivity::class.java)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(EXTRA_STUB_TOKEN, token)
+        }
+    }
+
+    /**
      * Builds the launch intent for the plugin's own (or an explicit)
      * activity. The intent targets the plugin package so [AtmHook]
      * recognizes it as engine traffic.
@@ -166,8 +210,18 @@ class EngineLaunchController @Inject constructor(
         val component = intent.component ?: return null
         val pkg = component.packageName ?: return null
         if (pkg == hostPackageName) return null
-        val runtime = runtimesByPackage[pkg] ?: return null
-        val target = runtime.activityInfos[component.className] ?: return null
+        val runtime = runtimesByPackage[pkg] ?: run {
+            EngineLog.d("EngineLaunch", "intercept: no runtime for $pkg — passing through")
+            null
+        } ?: return null
+        val target = runtime.activityInfos[component.className] ?: run {
+            EngineLog.d(
+                "EngineLaunch",
+                "intercept: no ActivityInfo for ${component.className} " +
+                    "(have: ${runtime.activityInfos.keys}) — passing through"
+            )
+            null
+        } ?: return null
 
         val token = UUID.randomUUID().toString()
         pendings[token] = PendingLaunch(

@@ -215,7 +215,11 @@ class ContainerEngine @Inject constructor(
                 controller.setLauncherComponent(instance.uuid, it)
             }
 
-            val launchIntent = controller.buildLaunchIntent(
+            // Stub-first: the engine's own launch never relies on binder
+            // interception — the stub is always resolvable and the
+            // ActivityThreadHook swaps the real component back on the main
+            // thread (AtmHook stays as the path for plugin-initiated calls).
+            val stubIntent = controller.buildStubLaunchIntent(
                 runtime,
                 explicitComponent = options.component,
                 extras = options.extras
@@ -227,9 +231,11 @@ class ContainerEngine @Inject constructor(
 
             EngineLog.i(
                 "ContainerEngine",
-                "Launching ${launchIntent.component?.flattenToShortString()} (instance ${instance.uuid})"
+                "Launching via stub for ${stubIntent.getStringExtra(
+                    "com.advancedvirtualspace.STUB_TOKEN"
+                )?.take(8)}… (instance ${instance.uuid})"
             )
-            context.startActivity(launchIntent)
+            context.startActivity(stubIntent)
 
             // Wait (bounded) until the activity actually reports creation, so
             // launch success always means the app really executed.
