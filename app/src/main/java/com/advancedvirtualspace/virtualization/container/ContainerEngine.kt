@@ -124,7 +124,9 @@ class ContainerEngine @Inject constructor(
             storage.dataDir(instance.uuid).mkdirs()
 
             progress(InstallProgress("verify", 4, 4))
-            val verify = storage.verifyIntegrity(instance.uuid)
+            // We run INSIDE InstanceManager's open "install" journal — the
+            // in-flight transaction must not count as an interrupted one.
+            val verify = storage.verifyIntegrity(instance.uuid, ongoingOperation = "install")
             if (!verify.healthy) {
                 return@withContext Result.failure(
                     IllegalStateException(
