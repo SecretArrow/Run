@@ -235,6 +235,8 @@ class ContainerEngine @Inject constructor(
                     "com.advancedvirtualspace.STUB_TOKEN"
                 )?.take(8)}… (instance ${instance.uuid})"
             )
+            val runningComponent = options.component ?: runtime.launcherComponent
+                ?: runtime.activityInfos.keys.firstOrNull()
             context.startActivity(stubIntent)
 
             // Wait (bounded) until the activity actually reports creation, so
@@ -260,7 +262,7 @@ class ContainerEngine @Inject constructor(
 
             Result.success(
                 LaunchOutcome(
-                    runningComponent = launchIntent.component?.className,
+                    runningComponent = runningComponent,
                     pid = android.os.Process.myPid(),
                     backendNote = "Running inside host process (container backend)",
                     warnings = if (manifest.launcherActivities.isEmpty()) {
