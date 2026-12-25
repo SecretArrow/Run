@@ -1,6 +1,7 @@
 package com.advancedvirtualspace.virtualization.container.hooks
 
 import android.app.Activity
+import android.app.Application
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.Bundle
@@ -112,7 +113,13 @@ class EngineInstrumentation(
     val controller: EngineLaunchController
 ) : Instrumentation() {
 
+    override fun callApplicationOnCreate(app: Application) {
+        patchOpPackageName(app.baseContext)
+        super.callApplicationOnCreate(app)
+    }
+
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
+        patchOpPackageName(activity.baseContext)
         controller.onPluginActivityCreated(activity)
         super.callActivityOnCreate(activity, icicle)
     }
@@ -122,6 +129,7 @@ class EngineInstrumentation(
         icicle: Bundle?,
         persistentState: PersistableBundle?
     ) {
+        patchOpPackageName(activity.baseContext)
         controller.onPluginActivityCreated(activity)
         super.callActivityOnCreate(activity, icicle, persistentState)
     }
@@ -129,5 +137,26 @@ class EngineInstrumentation(
     override fun callActivityOnDestroy(activity: Activity) {
         controller.onPluginActivityDestroyed(activity)
         super.callActivityOnDestroy(activity)
+    }
+
+    /**
+     * Plugin contexts claim the plugin package as their op package name;
+     * system services (SettingsProvider, AppOps) verify that package
+     * against our uid and REJECT it because the plugin is deliberately not
+     * installed (seen as a process crash inside PhoneWindow's settings
+     * read). Re-point the op package name at the HOST package — the real,
+     * installed identity of this uid — before any system call.
+     */
+    private fun patchOpPackageName(context: android.content.Context?) {
+        if (context == null) return
+        try {
+            val f = context.javaClass.getDeclaredField("mOpPackageName")
+                .apply { isAccessible = true }
+            if (f.get(context) != controller.hostPackageName) {
+                f.set(context, controller.hostPackageName)
+            }
+        } catch (t: Throwable) {
+            EngineLog.d("ActivityThreadHook", "op-package patch skipped: ${t.message}")
+        }
     }
 }
