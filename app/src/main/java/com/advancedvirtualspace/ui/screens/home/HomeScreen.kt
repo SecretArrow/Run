@@ -278,6 +278,7 @@ private fun AddCard(onAdd: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CloneCardItem(
     card: CloneCard,
