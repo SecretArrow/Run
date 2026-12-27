@@ -65,6 +65,14 @@ class EngineLaunchController @Inject constructor(
     private val runtimesByUuid = ConcurrentHashMap<String, InstanceRuntime>()
     private val pendings = ConcurrentHashMap<String, PendingLaunch>()
     private val activitiesByPackage = ConcurrentHashMap<String, MutableSet<Activity>>()
+    /**
+     * Plugin class loader -> plugin package. Activity tracking keys on the
+     * class loader that loaded the activity's class, because plugin contexts
+     * deliberately carry the HOST package name as their system identity (see
+     * LoadedApkInjector) — activity.packageName can no longer distinguish
+     * plugin activities from host ones.
+     */
+    private val classLoaderToPackage = ConcurrentHashMap<ClassLoader, String>()
 
     private val hooksInstalledFlag = AtomicBoolean(false)
     private var settingsWarmed = false
@@ -166,6 +174,7 @@ class EngineLaunchController @Inject constructor(
         )
         runtimesByPackage[spec.packageName] = runtime
         runtimesByUuid[spec.uuid] = runtime
+        classLoaderToPackage[runtime.injected.classLoader] = spec.packageName
         return runtime
     }
 
@@ -351,16 +360,16 @@ class EngineLaunchController @Inject constructor(
     // ---- Activity lifecycle tracking (via EngineInstrumentation) --------
 
     fun onPluginActivityCreated(activity: Activity) {
-        val pkg = activity.packageName ?: return
-        if (pkg == hostPackageName) return
+        // Key on the class loader: plugin contexts carry the host package
+        // name as system identity, so activity.packageName is useless here.
+        val pkg = classLoaderToPackage[activity.javaClass.classLoader] ?: return
         val runtime = runtimesByPackage[pkg] ?: return
         activitiesByPackage.getOrPut(pkg) { CopyOnWriteArraySet() }.add(activity)
         EngineLog.d("EngineLaunch", "Plugin activity created: ${activity.javaClass.name} (${runtime.uuid})")
     }
 
     fun onPluginActivityDestroyed(activity: Activity) {
-        val pkg = activity.packageName ?: return
-        if (pkg == hostPackageName) return
+        val pkg = classLoaderToPackage[activity.javaClass.classLoader] ?: return
         activitiesByPackage[pkg]?.remove(activity)
         EngineLog.d("EngineLaunch", "Plugin activity destroyed: $pkg (${remaining(pkg)} left)")
     }

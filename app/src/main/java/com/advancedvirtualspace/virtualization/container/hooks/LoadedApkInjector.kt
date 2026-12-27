@@ -163,6 +163,22 @@ object LoadedApkInjector {
             .apply { isAccessible = true }
         loaderField.set(loadedApk, classLoader)
 
+        // SYSTEM IDENTITY: ContextImpl copies packageInfo.mPackageName into
+        // mPackageName/mBasePackageName of every context built on this
+        // LoadedApk, and framework code reads Settings through the plugin
+        // ACTIVITY context inside Activity.attach — before any
+        // instrumentation hook can run (context creation precedes
+        // newActivity/makeApplication). The settings provider then
+        // rejects the uninstalled plugin package ("does not belong to
+        // uid") and kills the process. Re-pointing only the context-level
+        // package name at the HOST keeps every binder call attributed to
+        // the real installed identity of this uid, while ApplicationInfo
+        // (dataDir, sourceDir, mPackages cache key, plugin identity for
+        // the app itself) stays the plugin's.
+        val pkgNameField = loadedApkClass.getDeclaredField("mPackageName")
+            .apply { isAccessible = true }
+        pkgNameField.set(loadedApk, hostContext.packageName)
+
         // Seed the lazy java-context loader: makeApplication() calls
         // initializeJavaContextClassLoader(), which asks the SYSTEM
         // PackageManager for mPackageName — a package that is deliberately
