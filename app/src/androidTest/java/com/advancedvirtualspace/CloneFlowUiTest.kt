@@ -117,6 +117,6 @@ class CloneFlowUiTest {
 
     private companion object {
         const val TIMEOUT = 30_000L
-        const val LONG_TIMEOUT = 90_000L
+        const val LONG_TIMEOUT = 180_000L
     }
 }

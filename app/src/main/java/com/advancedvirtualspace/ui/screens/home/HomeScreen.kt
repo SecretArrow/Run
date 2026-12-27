@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +62,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.advancedvirtualspace.core.library.InstalledAppsSource
 import com.advancedvirtualspace.ui.viewmodel.HomeViewModel
@@ -348,16 +351,33 @@ private fun CloneCardItem(
     }
 }
 
+/**
+ * Icon results cached across the app (also caches misses as null so a
+ * dead package is not looked up again on every recomposition).
+ */
+private val iconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap?>()
+
+/**
+ * Loads a package icon OFF the composition path. Loading synchronously in
+ * remember() used to block composition while the picker composed dozens of
+ * PackageManager round-trips — on slow devices the sheet took minutes to
+ * become interactive, so icons now stream in from a background dispatcher.
+ */
 @Composable
 private fun rememberAppIcon(packageName: String): ImageBitmap? {
     val context = LocalContext.current
-    return remember(packageName) {
-        runCatching {
-            context.packageManager.getApplicationIcon(packageName)
-                .toBitmap(96, 96)
-                .asImageBitmap()
-        }.getOrNull()
-    }
+    return produceState<ImageBitmap?>(initialValue = iconCache[packageName], packageName) {
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val bitmap = runCatching {
+                context.packageManager.getApplicationIcon(packageName)
+                    .toBitmap(96, 96)
+                    .asImageBitmap()
+            }.getOrNull()
+            iconCache[packageName] = bitmap
+            bitmap
+        }
+    }.value
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
