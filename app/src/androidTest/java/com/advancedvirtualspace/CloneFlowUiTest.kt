@@ -1,12 +1,9 @@
 package com.advancedvirtualspace
 
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTextContaining
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -74,18 +71,18 @@ class CloneFlowUiTest {
 
         // 4) The clone card exists; display names carry a " #N" suffix.
         r.waitUntil(TIMEOUT) {
-            r.onAllNodes(hasTextContaining("AVS Engine Probe #")).fetchSemanticsNodes().isNotEmpty()
+            r.onAllNodesWithText("AVS Engine Probe #", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
 
         // 5) Tap the card -> the engine launches the clone (success snackbar).
-        r.onNode(hasTextContaining("AVS Engine Probe #")).performClick()
+        r.onNodeWithText("AVS Engine Probe #", substring = true).performClick()
         r.waitUntil(LONG_TIMEOUT) {
-            r.onAllNodes(hasTextContaining("Opening AVS Engine Probe"))
+            r.onAllNodesWithText("Opening AVS Engine Probe", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         // 6) Long-press the card -> manage sheet -> rename dialog.
-        r.onNode(hasTextContaining("AVS Engine Probe #")).performTouchInput { longClick() }
+        r.onNodeWithText("AVS Engine Probe #", substring = true).performTouchInput { longClick() }
         r.waitForIdle()
         r.waitUntil(TIMEOUT) {
             r.onAllNodesWithText("Rename").fetchSemanticsNodes().isNotEmpty()
@@ -110,7 +107,7 @@ class CloneFlowUiTest {
         // The deleted snackbar keeps the name for a few seconds, so "gone"
         // means: after everything settled, the name no longer exists.
         r.waitUntil(LONG_TIMEOUT) {
-            r.onAllNodes(hasTextContaining("Ui Probe Clone")).fetchSemanticsNodes().isEmpty()
+            r.onAllNodesWithText("Ui Probe Clone", substring = true).fetchSemanticsNodes().isEmpty()
         }
         r.waitUntil(TIMEOUT) {
             r.onAllNodesWithText("No clones yet").fetchSemanticsNodes().isNotEmpty()
