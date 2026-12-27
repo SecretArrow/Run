@@ -19,6 +19,12 @@
     <!-- Proxy permissions so clones can use device hardware through the
          host uid (each still requires an interactive grant at runtime). -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- With targetSdk 27, Android 12+ devices apply the LEGACY Bluetooth
+         permission model to this uid (BLUETOOTH_CONNECT is only consulted
+         for targetSdk 31+); declare the legacy pair so cloned apps can use
+         Bluetooth. Both are normal permissions, auto-granted, no prompt. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

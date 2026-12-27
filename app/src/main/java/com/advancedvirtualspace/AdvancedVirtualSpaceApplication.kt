@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import com.advancedvirtualspace.core.instance.InstanceManager
 import com.advancedvirtualspace.core.notify.NotificationHelper
 import com.advancedvirtualspace.core.util.EngineLog
+import com.advancedvirtualspace.virtualization.container.hooks.HiddenApiBypass
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,10 @@ class AdvancedVirtualSpaceApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Before anything engine-related runs: note the compatibility policy.
+        // With targetSdk 27 ART disables hidden-API enforcement process-wide,
+        // so engines skip the exemption call OEM builds may reject.
+        HiddenApiBypass.noteTargetSdk(applicationInfo.targetSdkVersion)
         notificationHelper.ensureChannels()
 
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->

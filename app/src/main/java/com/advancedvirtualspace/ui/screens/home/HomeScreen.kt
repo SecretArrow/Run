@@ -88,7 +88,6 @@ fun HomeScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.message.collect { message ->
-            if (message == null) return@collect
             val text = when (message) {
                 is HomeViewModel.Message.Error -> message.text
                 is HomeViewModel.Message.Cloned -> "${message.label} cloned"
@@ -96,7 +95,6 @@ fun HomeScreen(
                 is HomeViewModel.Message.Deleted -> "${message.label} deleted"
             }
             snackbar.showSnackbar(text)
-            viewModel.consumeMessage()
         }
     }
 
@@ -192,7 +190,7 @@ private fun EmptyHome(onAdd: () -> Unit, modifier: Modifier = Modifier) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Filled.Add,
-                    contentDescription = null,
+                    contentDescription = "Add app",
                     modifier = Modifier.size(44.dp),
                     tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )

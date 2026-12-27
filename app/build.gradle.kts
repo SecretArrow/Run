@@ -19,9 +19,20 @@ android {
     defaultConfig {
         applicationId = "com.advancedvirtualspace"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 20101
-        versionName = "2.1.1"
+        // targetSdk 27 is deliberate, not an oversight:
+        //  - ART disables hidden-API enforcement process-wide for apps
+        //    targeting <= 27 (documented pre-P compatibility policy), so the
+        //    container engine needs no setHiddenApiExemptions call — OEM
+        //    builds (ColorOS 15) reject that call with an empty exception and
+        //    the engine used to report "not available" (v2.1.x bug).
+        //  - Package visibility (Android 11+) also grants all-app visibility
+        //    to apps targeting <= 29, so the clone picker sees everything.
+        //  - Android 15 still installs targetSdk >= 24; 27 clears the bar.
+        //  - The app is distributed via GitHub (sideload only), so Play
+        //    targetSdk policy does not apply.
+        targetSdk = 27
+        versionCode = 20200
+        versionName = "2.2.0"
 
         testInstrumentationRunner = "com.advancedvirtualspace.HiltTestRunner"
         vectorDrawables {

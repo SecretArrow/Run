@@ -10,7 +10,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -65,12 +67,10 @@ class HomeViewModel @Inject constructor(
 
     val cloning = MutableStateFlow<Cloning?>(null)
 
-    private val _message = MutableStateFlow<Message?>(null)
-    val message: StateFlow<Message?> = _message
-
-    fun consumeMessage() {
-        _message.value = null
-    }
+    // Channel (not StateFlow): StateFlow conflates, so a fast "cloned"
+    // followed by "Opening" would drop the first message on the floor.
+    private val _message = Channel<Message>(Channel.BUFFERED)
+    val message = _message.receiveAsFlow()
 
     fun loadPickerApps() {
         if (pickerLoading.value) return
@@ -100,26 +100,26 @@ class HomeViewModel @Inject constructor(
                 return@launch
             }
             cloning.value = null
-            _message.value = Message.Cloned(label)
+            _message.send(Message.Cloned(label))
             // Best-effort: the card exists either way; a failed launch
             // reports its own error instead of failing the clone.
             instanceManager.launchInstance(instance.instanceId).onFailure { t ->
-                _message.value = Message.Error(t.message ?: "Launch failed")
+                _message.send(Message.Error(t.message ?: "Launch failed"))
             }
         }
     }
 
     private fun failClone(label: String, why: String) {
         cloning.value = null
-        _message.value = Message.Error("$label: $why")
+        _message.send(Message.Error("$label: $why"))
     }
 
     fun launch(card: CloneCard) {
         viewModelScope.launch {
             instanceManager.launchInstance(card.uuid).onSuccess {
-                _message.value = Message.Launched(card.displayName)
+                _message.send(Message.Launched(card.displayName))
             }.onFailure { t ->
-                _message.value = Message.Error(t.message ?: "Launch failed")
+                _message.send(Message.Error(t.message ?: "Launch failed"))
             }
         }
     }
@@ -127,7 +127,7 @@ class HomeViewModel @Inject constructor(
     fun rename(card: CloneCard, newName: String) {
         viewModelScope.launch {
             instanceManager.renameInstance(card.uuid, newName).onFailure { t ->
-                _message.value = Message.Error(t.message ?: "Rename failed")
+                _message.send(Message.Error(t.message ?: "Rename failed"))
             }
         }
     }
@@ -135,9 +135,9 @@ class HomeViewModel @Inject constructor(
     fun duplicate(card: CloneCard) {
         viewModelScope.launch {
             instanceManager.duplicateInstance(card.uuid, null).onSuccess {
-                _message.value = Message.Cloned(card.displayName)
+                _message.send(Message.Cloned(card.displayName))
             }.onFailure { t ->
-                _message.value = Message.Error(t.message ?: "Clone failed")
+                _message.send(Message.Error(t.message ?: "Clone failed"))
             }
         }
     }
@@ -145,9 +145,9 @@ class HomeViewModel @Inject constructor(
     fun delete(card: CloneCard) {
         viewModelScope.launch {
             instanceManager.deleteInstance(card.uuid).onSuccess {
-                _message.value = Message.Deleted(card.displayName)
+                _message.send(Message.Deleted(card.displayName))
             }.onFailure { t ->
-                _message.value = Message.Error(t.message ?: "Delete failed")
+                _message.send(Message.Error(t.message ?: "Delete failed"))
             }
         }
     }

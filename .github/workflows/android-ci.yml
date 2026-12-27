@@ -117,11 +117,23 @@ jobs:
           retention-days: 14
 
   instrumented:
-    name: Instrumented Tests (E2E)
+    name: "Instrumented Tests (E2E, API ${{ matrix.api-level }})"
     runs-on: ubuntu-latest
     env:
       # Runners without /dev/kvm require forced TCG software emulation.
       ANDROID_I_WANT_MY_TCG: "yes"
+    strategy:
+      fail-fast: false
+      matrix:
+        # API 30 = the original green config; API 35 = real Android 15 —
+        # the version users actually run (the ColorOS hidden-API bug was
+        # only reproducible there, hence the targetSdk 27 fix must be
+        # proven on it end-to-end too.
+        include:
+          - api-level: 30
+            target: default
+          - api-level: 35
+            target: google_apis
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -145,11 +157,11 @@ jobs:
       - name: Run instrumented E2E tests + two-phase restart persistence
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          # Known-good image on GH runners (previously green config);
-          # aosp-atd is not published for API 34 x86_64.
-          api-level: 30
+          # API 30 default = the previously green config; API 35 uses
+          # google_apis (aosp-atd/default x86_64 is not published there).
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
-          target: default
+          target: ${{ matrix.target }}
           cores: 2
           emulator-boot-timeout: 1800
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -no-audio"
@@ -170,6 +182,9 @@ jobs:
             # with plain adb / am instrument — no JVM involved.
             adb install -r -t app/build/outputs/apk/debug/app-debug.apk
             adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            # CloneFlowUiTest clones the probe THROUGH THE UI, so the probe
+            # must be present as a normally installed app.
+            adb install -r -t $(ls probeapp/build/outputs/apk/debug/*.apk | head -1)
             adb shell settings put global hidden_api_policy 1
             adb shell am instrument -w com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner > full_suite.log 2>&1; cat full_suite.log
             grep -q "^OK (" full_suite.log && echo 0 > suite.rc || echo 1 > suite.rc
@@ -189,7 +204,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: instrumented-results
+          name: instrumented-results-api${{ matrix.api-level }}
           path: |
             full_suite.log
             suite.rc
