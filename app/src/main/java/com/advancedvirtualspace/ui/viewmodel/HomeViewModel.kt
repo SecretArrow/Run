@@ -109,7 +109,7 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun failClone(label: String, why: String) {
+    private suspend fun failClone(label: String, why: String) {
         cloning.value = null
         _message.send(Message.Error("$label: $why"))
     }
