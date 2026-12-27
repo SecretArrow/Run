@@ -60,6 +60,38 @@ class AppImporter @Inject constructor(
     }
 
     /**
+     * Clones an app that is already INSTALLED on this device: the base APK
+     * plus its splits are copied from the system package directory into the
+     * library, exactly like a manual import but without any file picker.
+     * This is the Parallel Space flow — the user taps an installed app and
+     * gets a clone card.
+     */
+    suspend fun importInstalled(packageName: String): Result<AppEntity> = withContext(Dispatchers.IO) {
+        try {
+            val pm = context.packageManager
+            val info = pm.getApplicationInfo(packageName, 0)
+            val files = buildList {
+                info.sourceDir?.let { add(File(it)) }
+                info.splitPublicSourceDirs?.forEach { add(File(it)) }
+            }
+            if (files.isEmpty() || files.none { it.canRead() }) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("App $packageName is not readable on this device")
+                )
+            }
+            if (!libraryRoot.isDirectory) libraryRoot.mkdirs()
+            val parsed = inspector.parseSet(files)
+                ?: return@withContext Result.failure(
+                    IllegalArgumentException("App $packageName could not be parsed")
+                )
+            register(parsed)
+        } catch (t: Throwable) {
+            EngineLog.e(TAG, "installed-clone import failed for $packageName", t)
+            Result.failure(t)
+        }
+    }
+
+    /**
      * Imports a split APK set already copied to local files by the caller
      * (the UI's multi-document picker). Files are grouped into one set.
      */

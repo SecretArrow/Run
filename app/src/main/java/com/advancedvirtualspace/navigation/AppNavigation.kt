@@ -9,6 +9,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.advancedvirtualspace.ui.screens.backup.BackupCenterScreen
 import com.advancedvirtualspace.ui.screens.dashboard.DashboardScreen
+import com.advancedvirtualspace.ui.screens.home.HomeScreen
 import com.advancedvirtualspace.ui.screens.diagnostics.DiagnosticsScreen
 import com.advancedvirtualspace.ui.screens.instance.InstanceManagerScreen
 import com.advancedvirtualspace.ui.screens.library.ApplicationLibraryScreen
@@ -16,6 +17,7 @@ import com.advancedvirtualspace.ui.screens.performance.PerformanceCenterScreen
 import com.advancedvirtualspace.ui.screens.settings.VirtualizationSettingsScreen
 
 sealed class Screen(val route: String) {
+    data object Home : Screen("home")
     data object Dashboard : Screen("dashboard")
     data object Library : Screen("library")
     data object InstanceManager : Screen("instance_manager/{appId}") {
@@ -33,8 +35,14 @@ fun AppNavigation(
 ) {
     NavHost(
         navController = navController,
-        startDestination = Screen.Dashboard.route
+        startDestination = Screen.Home.route
     ) {
+        composable(Screen.Home.route) {
+            HomeScreen(
+                onOpenSettings = { navController.navigate(Screen.Settings.route) }
+            )
+        }
+
         composable(Screen.Dashboard.route) {
             DashboardScreen(
                 onNavigateToLibrary = { navController.navigate(Screen.Library.route) },
@@ -70,7 +78,12 @@ fun AppNavigation(
 
         composable(Screen.Settings.route) {
             VirtualizationSettingsScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onOpenDashboard = { navController.navigate(Screen.Dashboard.route) },
+                onOpenLibrary = { navController.navigate(Screen.Library.route) },
+                onOpenBackup = { navController.navigate(Screen.Backup.route) },
+                onOpenPerformance = { navController.navigate(Screen.Performance.route) },
+                onOpenDiagnostics = { navController.navigate(Screen.Diagnostics.route) }
             )
         }
 

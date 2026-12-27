@@ -28,6 +28,11 @@ private val AUTO_BACKUP_INTERVALS = listOf(1, 6, 12, 24, 48, 72)
 @Composable
 fun VirtualizationSettingsScreen(
     onNavigateBack: () -> Unit,
+    onOpenDashboard: (() -> Unit)? = null,
+    onOpenLibrary: (() -> Unit)? = null,
+    onOpenBackup: (() -> Unit)? = null,
+    onOpenPerformance: (() -> Unit)? = null,
+    onOpenDiagnostics: (() -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -104,6 +109,19 @@ fun VirtualizationSettingsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             CapabilityMatrixCard(capabilities = capabilities)
+
+            if (onOpenDashboard != null || onOpenLibrary != null || onOpenBackup != null ||
+                onOpenPerformance != null || onOpenDiagnostics != null
+            ) {
+                Spacer(modifier = Modifier.height(16.dp))
+                AdvancedToolsCard(
+                    onOpenDashboard = onOpenDashboard,
+                    onOpenLibrary = onOpenLibrary,
+                    onOpenBackup = onOpenBackup,
+                    onOpenPerformance = onOpenPerformance,
+                    onOpenDiagnostics = onOpenDiagnostics
+                )
+            }
         }
     }
 
@@ -500,5 +518,51 @@ private fun CapabilityRow(label: String, value: String) {
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold
         )
+    }
+}
+
+
+@Composable
+private fun AdvancedToolsCard(
+    onOpenDashboard: (() -> Unit)?,
+    onOpenLibrary: (() -> Unit)?,
+    onOpenBackup: (() -> Unit)?,
+    onOpenPerformance: (() -> Unit)?,
+    onOpenDiagnostics: (() -> Unit)?
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Text(
+                "Advanced tools",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+            Text(
+                "Day-to-day use never needs these; they are here for " +
+                    "troubleshooting and manual control.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            if (onOpenDashboard != null) {
+                TextButton(onClick = onOpenDashboard) { Text("Instance dashboard") }
+            }
+            if (onOpenLibrary != null) {
+                TextButton(onClick = onOpenLibrary) { Text("Manual APK import (library)") }
+            }
+            if (onOpenBackup != null) {
+                TextButton(onClick = onOpenBackup) { Text("Backup center") }
+            }
+            if (onOpenPerformance != null) {
+                TextButton(onClick = onOpenPerformance) { Text("Performance center") }
+            }
+            if (onOpenDiagnostics != null) {
+                TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
+            }
+        }
     }
 }

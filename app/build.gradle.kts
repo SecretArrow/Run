@@ -20,8 +20,8 @@ android {
         applicationId = "com.advancedvirtualspace"
         minSdk = 29
         targetSdk = 35
-        versionCode = 20000
-        versionName = "2.0.0"
+        versionCode = 20100
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "com.advancedvirtualspace.HiltTestRunner"
         vectorDrawables {
