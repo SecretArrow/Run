@@ -88,6 +88,7 @@ fun HomeScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.message.collect { message ->
+            if (message == null) return@collect
             val text = when (message) {
                 is HomeViewModel.Message.Error -> message.text
                 is HomeViewModel.Message.Cloned -> "${message.label} cloned"
@@ -220,6 +221,15 @@ private fun CloneGrid(
     onManage: (CloneCard) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Ordinal badge: 1st, 2nd… clone of the same app, in grid order.
+    val ordinals = remember(cards) {
+        val counters = mutableMapOf<String, Int>()
+        cards.associate {
+            val next = (counters[it.packageName] ?: 0) + 1
+            counters[it.packageName] = next
+            it.uuid to next
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(104.dp),
         contentPadding = PaddingValues(16.dp),
@@ -228,15 +238,6 @@ private fun CloneGrid(
         modifier = modifier
     ) {
         item(key = "add") { AddCard(onAdd) }
-        // Ordinal badge: 1st, 2nd… clone of the same app, in grid order.
-        val ordinals = remember(cards) {
-            val counters = mutableMapOf<String, Int>()
-            cards.associate {
-                val next = (counters[it.packageName] ?: 0) + 1
-                counters[it.packageName] = next
-                it.uuid to next
-            }
-        }
         items(cards, key = { it.uuid }) { card ->
             CloneCardItem(card, ordinals[card.uuid] ?: 1, onOpen, onManage)
         }
