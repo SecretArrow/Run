@@ -33,7 +33,11 @@ class ProbeActivity : Activity() {
 
         val content = buildString {
             appendLine("tag=$tag")
-            appendLine("package=$packageName")
+            // Report the APK's own identity, NOT the context package name:
+            // plugin contexts deliberately carry the HOST package as their
+            // system identity (binder attribution), while ApplicationInfo
+            // keeps the plugin package.
+            appendLine("package=${applicationInfo.packageName}")
             appendLine("label=$label")
             appendLine("identity=$identityToken")
             appendLine("startedAtMs=$startedAtMs")
