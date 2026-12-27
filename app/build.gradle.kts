@@ -111,6 +111,10 @@ android {
 
     lint {
         abortOnError = true
+        // targetSdk 27 is a deliberate engine requirement (hidden-API
+        // enforcement policy — see defaultConfig). Distribution is GitHub
+        // sideloading, so the Google Play targetSdk policy does not apply.
+        disable += "ExpiredTargetSdkVersion"
     }
 
     sourceSets {
