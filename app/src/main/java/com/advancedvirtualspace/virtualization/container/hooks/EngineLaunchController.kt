@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.content.pm.PackageInfo
+import android.provider.Settings
 import com.advancedvirtualspace.core.util.EngineLog
 import com.advancedvirtualspace.virtualization.model.InstanceSpec
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -66,6 +67,8 @@ class EngineLaunchController @Inject constructor(
     private val activitiesByPackage = ConcurrentHashMap<String, MutableSet<Activity>>()
 
     private val hooksInstalledFlag = AtomicBoolean(false)
+    private var settingsWarmed = false
+
 
     val hostPackageName: String get() = hostContext.packageName
     val hooksInstalled: Boolean get() = hooksInstalledFlag.get()
@@ -86,7 +89,47 @@ class EngineLaunchController @Inject constructor(
             val okH = ActivityThreadHook.install(this)
             val okPm = PmHook.install(this)
             hooksInstalledFlag.set(okAtm && okH && okPm)
+            warmSettingsCaches()
             return okAtm && okH && okPm
+        }
+    }
+
+    /**
+     * Framework window/view construction (PhoneWindow, ViewConfiguration,
+     * ValueAnimator…) reads Settings through the PLUGIN context, whose
+     * package name is deliberately not installed — on a cold per-process
+     * NameValueCache the read goes to the settings provider, which rejects
+     * the calling package (AppOps checkPackage: "Package … does not belong
+     * to uid") and crashes the process at Activity.attach. The cache is
+     * process-wide and keyed by setting NAME, not by caller, so one warm
+     * read through the HOST context makes every later plugin-context read
+     * hit the cache. Required on first launch in a freshly started
+     * process (restart persistence tests); a normal process gets these
+     * warmed implicitly by its own host activity.
+     */
+    private fun warmSettingsCaches() {
+        if (settingsWarmed) return
+        settingsWarmed = true
+        try {
+            val r = hostContext.contentResolver
+            for (key in listOf(
+                "development_render_shadows_in_compositor", // PhoneWindow.<init>
+                "animator_duration_scale",                  // ValueAnimator
+                "window_animation_scale",
+                "transition_animation_scale"
+            )) {
+                Settings.Global.getFloat(r, key, -1f)
+            }
+            for (key in listOf(
+                "long_press_timeout",                       // ViewConfiguration
+                "multi_press_timeout",
+                "double_tap_timeout"
+            )) {
+                Settings.Secure.getLong(r, key, -1)
+            }
+            EngineLog.d("EngineLaunch", "Settings caches warmed with host identity")
+        } catch (t: Throwable) {
+            EngineLog.w("EngineLaunch", "Settings cache warm-up failed", t)
         }
     }
 
