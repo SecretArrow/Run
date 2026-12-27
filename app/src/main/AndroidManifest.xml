@@ -33,6 +33,21 @@
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
+    <!--
+      Package visibility (Android 11+ / API 30): without this <queries>
+      declaration the system filters other apps out of
+      PackageManager.queryIntentActivities(MAIN/LAUNCHER), so the clone
+      picker showed an EMPTY list on real phones (v2.1.0 bug). Declaring
+      the launcher intent makes every home-screen-launchable app visible —
+      exactly the set the picker lists and importInstalled() clones.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".AdvancedVirtualSpaceApplication"
         android:allowBackup="false"
