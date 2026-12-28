@@ -10,6 +10,7 @@ import androidx.navigation.navArgument
 import com.advancedvirtualspace.ui.screens.backup.BackupCenterScreen
 import com.advancedvirtualspace.ui.screens.dashboard.DashboardScreen
 import com.advancedvirtualspace.ui.screens.home.HomeScreen
+import com.advancedvirtualspace.ui.screens.picker.AppPickerScreen
 import com.advancedvirtualspace.ui.screens.diagnostics.DiagnosticsScreen
 import com.advancedvirtualspace.ui.screens.instance.InstanceManagerScreen
 import com.advancedvirtualspace.ui.screens.library.ApplicationLibraryScreen
@@ -18,6 +19,7 @@ import com.advancedvirtualspace.ui.screens.settings.VirtualizationSettingsScreen
 
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
+    data object Picker : Screen("picker")
     data object Dashboard : Screen("dashboard")
     data object Library : Screen("library")
     data object InstanceManager : Screen("instance_manager/{appId}") {
@@ -39,7 +41,15 @@ fun AppNavigation(
     ) {
         composable(Screen.Home.route) {
             HomeScreen(
-                onOpenSettings = { navController.navigate(Screen.Settings.route) }
+                onOpenSettings = { navController.navigate(Screen.Settings.route) },
+                onOpenPicker = { navController.navigate(Screen.Picker.route) }
+            )
+        }
+
+        composable(Screen.Picker.route) {
+            AppPickerScreen(
+                onDone = { navController.popBackStack() },
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 

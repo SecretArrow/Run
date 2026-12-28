@@ -3,31 +3,25 @@ package com.advancedvirtualspace.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.advancedvirtualspace.core.instance.InstanceManager
-import com.advancedvirtualspace.core.library.AppImporter
-import com.advancedvirtualspace.core.library.InstalledAppsSource
 import com.advancedvirtualspace.data.entity.InstanceEntity
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Home = the Parallel Space screen: one grid of clone cards and a "+"
- * that opens the installed-app picker. Everything else (manual import,
- * backups, diagnostics) lives behind Settings.
+ * Home = the Parallel Space screen: one grid of clone cards and a "+" * that opens the clone picker (its own screen, [PickerViewModel]). Cloning
+ * itself lives there; this model runs the cards: launch, rename, duplicate,
+ * delete.
  */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    private val instanceManager: InstanceManager,
-    private val appImporter: AppImporter,
-    private val installedAppsSource: InstalledAppsSource
+    private val instanceManager: InstanceManager
 ) : ViewModel() {
 
     /** One clone card on the home grid. */
@@ -38,9 +32,6 @@ class HomeViewModel @Inject constructor(
         val createdAt: Long
     )
 
-    /** What the "+" picker is doing right now. */
-    data class Cloning(val appLabel: String)
-
     sealed interface Message {
         data class Error(val text: String) : Message
         data class Cloned(val label: String) : Message
@@ -48,71 +39,18 @@ class HomeViewModel @Inject constructor(
         data class Deleted(val label: String) : Message
     }
 
-    private val allInstances = instanceManager.instancesFlow()
-    private val allApps = instanceManager.appsFlow()
-
     /** Clone cards, newest first — the only thing the home grid needs. */
-    val cards: StateFlow<List<CloneCard>> = combine(allInstances, allApps) { instances, _ ->
+    val cards: StateFlow<List<CloneCard>> = combine(
+        instanceManager.instancesFlow(),
+        instanceManager.appsFlow()
+    ) { instances, _ ->
         instances.map { it.toCard() }.sortedByDescending { it.createdAt }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    /** Package names that already have at least one clone. */
-    val clonedPackages: StateFlow<Set<String>> = allInstances
-        .map { list -> list.map { it.appId }.toSet() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    /** Picker contents, loaded when the sheet opens. */
-    val pickerApps = MutableStateFlow<List<InstalledAppsSource.InstalledApp>>(emptyList())
-    val pickerLoading = MutableStateFlow(false)
-
-    val cloning = MutableStateFlow<Cloning?>(null)
 
     // Channel (not StateFlow): StateFlow conflates, so a fast "cloned"
     // followed by "Opening" would drop the first message on the floor.
     private val _message = Channel<Message>(Channel.BUFFERED)
     val message = _message.receiveAsFlow()
-
-    fun loadPickerApps() {
-        if (pickerLoading.value) return
-        viewModelScope.launch {
-            pickerLoading.value = true
-            pickerApps.value = installedAppsSource.launchableApps()
-            pickerLoading.value = false
-        }
-    }
-
-    /**
-     * The whole Parallel Space clone flow in one tap: copy the installed
-     * APK into the library, create an instance, and launch it.
-     */
-    fun cloneFromInstalled(packageName: String) {
-        if (cloning.value != null) return
-        viewModelScope.launch {
-            val label = pickerApps.value.firstOrNull { it.packageName == packageName }?.label
-                ?: packageName
-            cloning.value = Cloning(label)
-            val app = appImporter.importInstalled(packageName).getOrElse { t ->
-                failClone(label, t.message ?: "import failed")
-                return@launch
-            }
-            val instance = instanceManager.createInstance(app.id, null, null).getOrElse { t ->
-                failClone(label, t.message ?: "could not create the clone")
-                return@launch
-            }
-            cloning.value = null
-            _message.send(Message.Cloned(label))
-            // Best-effort: the card exists either way; a failed launch
-            // reports its own error instead of failing the clone.
-            instanceManager.launchInstance(instance.instanceId).onFailure { t ->
-                _message.send(Message.Error(t.message ?: "Launch failed"))
-            }
-        }
-    }
-
-    private suspend fun failClone(label: String, why: String) {
-        cloning.value = null
-        _message.send(Message.Error("$label: $why"))
-    }
 
     fun launch(card: CloneCard) {
         viewModelScope.launch {

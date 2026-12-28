@@ -1,7 +1,7 @@
 package com.advancedvirtualspace.ui.screens.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,19 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileRenameOutline
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -48,44 +42,36 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.advancedvirtualspace.core.library.InstalledAppsSource
+import com.advancedvirtualspace.ui.screens.common.appIconState
 import com.advancedvirtualspace.ui.viewmodel.HomeViewModel
 import com.advancedvirtualspace.ui.viewmodel.HomeViewModel.CloneCard
 
 /**
  * Home, modeled directly on Parallel Space's single screen: a grid of clone
- * cards plus one "+" card. Tap "+" → pick an installed app → it is cloned and
- * launched; tap a card to run the clone; long-press a card to rename, copy
- * or delete it. Everything advanced lives behind the gear icon.
+ * cards plus one "+" card. "+" opens the full-screen clone picker; tapping a
+ * card runs the clone; long-pressing a card offers rename / clone-again /
+ * delete. Everything advanced lives behind the gear icon.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     onOpenSettings: () -> Unit,
+    onOpenPicker: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val cards by viewModel.cards.collectAsState()
-    val cloning by viewModel.cloning.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
-    var showPicker by remember { mutableStateOf(false) }
     var manageTarget by remember { mutableStateOf<CloneCard?>(null) }
     var renameTarget by remember { mutableStateOf<CloneCard?>(null) }
 
@@ -116,7 +102,7 @@ fun HomeScreen(
     ) { padding ->
         if (cards.isEmpty()) {
             EmptyHome(
-                onAdd = { showPicker = true },
+                onAdd = onOpenPicker,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
@@ -124,7 +110,7 @@ fun HomeScreen(
         } else {
             CloneGrid(
                 cards = cards,
-                onAdd = { showPicker = true },
+                onAdd = onOpenPicker,
                 onOpen = { viewModel.launch(it) },
                 onManage = { manageTarget = it },
                 modifier = Modifier
@@ -134,20 +120,8 @@ fun HomeScreen(
         }
     }
 
-    if (showPicker) {
-        AppPickerSheet(
-            viewModel = viewModel,
-            cloning = cloning,
-            onDismiss = { showPicker = false },
-            onPick = { app ->
-                viewModel.cloneFromInstalled(app.packageName)
-                showPicker = false
-            }
-        )
-    }
-
     manageTarget?.let { card ->
-        ManageSheet(
+        ManageDialog(
             card = card,
             onDismiss = { manageTarget = null },
             onRename = {
@@ -252,7 +226,7 @@ private fun AddCard(onAdd: () -> Unit) {
             onClick = onAdd,
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
-            border = androidx.compose.foundation.BorderStroke(
+            border = BorderStroke(
                 1.dp,
                 MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
             ),
@@ -301,11 +275,14 @@ private fun CloneCardItem(
                         onLongClick = { onManage(card) }
                     )
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    val icon = rememberAppIcon(card.packageName)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val icon by appIconState(card.packageName)
                     if (icon != null) {
-                        androidx.compose.foundation.Image(
-                            bitmap = icon,
+                        Image(
+                            bitmap = icon!!,
                             contentDescription = card.displayName,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -316,7 +293,9 @@ private fun CloneCardItem(
                         Icon(
                             Icons.Filled.Android,
                             contentDescription = card.displayName,
-                            modifier = Modifier.fillMaxWidth().padding(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -351,199 +330,39 @@ private fun CloneCardItem(
     }
 }
 
-/**
- * Icon results cached across the app (also caches misses as null so a
- * dead package is not looked up again on every recomposition).
- */
-private val iconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap?>()
-
-/**
- * Loads a package icon OFF the composition path. Loading synchronously in
- * remember() used to block composition while the picker composed dozens of
- * PackageManager round-trips — on slow devices the sheet took minutes to
- * become interactive, so icons now stream in from a background dispatcher.
- */
+/** Simple action dialog for long-press management. */
 @Composable
-private fun rememberAppIcon(packageName: String): ImageBitmap? {
-    val context = LocalContext.current
-    return produceState<ImageBitmap?>(initialValue = iconCache[packageName], packageName) {
-        if (value != null) return@produceState
-        value = withContext(Dispatchers.Default) {
-            val bitmap = runCatching {
-                context.packageManager.getApplicationIcon(packageName)
-                    .toBitmap(96, 96)
-                    .asImageBitmap()
-            }.getOrNull()
-            iconCache[packageName] = bitmap
-            bitmap
-        }
-    }.value
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AppPickerSheet(
-    viewModel: HomeViewModel,
-    cloning: HomeViewModel.Cloning?,
-    onDismiss: () -> Unit,
-    onPick: (InstalledAppsSource.InstalledApp) -> Unit
-) {
-    val apps by viewModel.pickerApps.collectAsState()
-    val loading by viewModel.pickerLoading.collectAsState()
-    val cloned by viewModel.clonedPackages.collectAsState()
-    var query by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) { viewModel.loadPickerApps() }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search apps") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            if (loading) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp)
-                ) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                val filtered = apps.filter {
-                    it.label.contains(query, ignoreCase = true) ||
-                        it.packageName.contains(query, ignoreCase = true)
-                }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(104.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.height(480.dp)
-                ) {
-                    items(filtered, key = { it.packageName }) { app ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (app.packageName in cloned) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                onClick = { onPick(app) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    val icon = rememberAppIcon(app.packageName)
-                                    if (icon != null) {
-                                        androidx.compose.foundation.Image(
-                                            bitmap = icon,
-                                            contentDescription = app.label,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(12.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                        )
-                                    } else {
-                                        Icon(
-                                            Icons.Filled.Android,
-                                            contentDescription = app.label,
-                                            modifier = Modifier.padding(16.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                if (app.packageName in cloned) "${app.label} ✓" else app.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-            if (cloning != null) {
-                Text(
-                    "Cloning ${cloning.appLabel}…",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ManageSheet(
+private fun ManageDialog(
     card: CloneCard,
     onDismiss: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            ListItem(
-                headlineContent = { Text(card.displayName) },
-                supportingContent = { Text(card.packageName) },
-                leadingContent = {
-                    Icon(Icons.Filled.Android, contentDescription = null)
-                }
-            )
-            ListItem(
-                headlineContent = { Text("Rename") },
-                leadingContent = {
-                    Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null)
-                },
-                modifier = Modifier.clickableRow(onRename)
-            )
-            ListItem(
-                headlineContent = { Text("Clone again") },
-                supportingContent = { Text("A second independent space for this app") },
-                leadingContent = {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = null)
-                },
-                modifier = Modifier.clickableRow(onDuplicate)
-            )
-            ListItem(
-                headlineContent = {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(24.dp)) {
+                Text(card.displayName, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    card.packageName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = onRename) { Text("Rename") }
+                TextButton(onClick = onDuplicate) { Text("Clone again") }
+                TextButton(onClick = onDelete) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
-                },
-                supportingContent = { Text("Removes this clone and its data") },
-                leadingContent = {
-                    Icon(
-                        Icons.Filled.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                },
-                modifier = Modifier.clickableRow(onDelete)
-            )
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
         }
     }
 }
-
-/** ListItem rows are not clickable by default; a simple click modifier. */
-private fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
-    this.then(Modifier.clickable(onClick = onClick))
 
 @Composable
 private fun RenameDialog(
