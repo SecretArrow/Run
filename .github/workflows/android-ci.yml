@@ -163,7 +163,8 @@ jobs:
           arch: x86_64
           target: ${{ matrix.target }}
           cores: 2
-          emulator-boot-timeout: 1800
+          # API 35 google_apis under TCG needs ~20 minutes just to boot.
+          emulator-boot-timeout: 2400
           emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -no-audio"
           script: |
             # This action executes the script LINE BY LINE: no multi-line
@@ -180,11 +181,17 @@ jobs:
             # while it runs made adb drop the device ("No compatible devices
             # connected"). The APKs are pre-built above, so drive the suite
             # with plain adb / am instrument — no JVM involved.
-            adb install -r -t app/build/outputs/apk/debug/app-debug.apk
-            adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            # Freshly booted TCG emulators (API 35 takes ~20 min) are still
+            # warming up when control returns: system_server answers adb
+            # shell with "Broken pipe" for the first seconds. Settle, then
+            # retry every install a few times before giving up.
+            adb wait-for-device
+            sleep 90
+            for i in 1 2 3 4 5; do adb install -r -t app/build/outputs/apk/debug/app-debug.apk && break; sleep 20; done
+            for i in 1 2 3 4 5; do adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && break; sleep 20; done
             # CloneFlowUiTest clones the probe THROUGH THE UI, so the probe
             # must be present as a normally installed app.
-            adb install -r -t $(ls probeapp/build/outputs/apk/debug/*.apk | head -1)
+            for i in 1 2 3 4 5; do adb install -r -t $(ls probeapp/build/outputs/apk/debug/*.apk | head -1) && break; sleep 20; done
             adb shell settings put global hidden_api_policy 1
             adb shell am instrument -w com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner > full_suite.log 2>&1; cat full_suite.log
             grep -q "^OK (" full_suite.log && echo 0 > suite.rc || echo 1 > suite.rc
