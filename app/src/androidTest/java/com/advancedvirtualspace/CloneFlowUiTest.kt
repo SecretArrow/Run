@@ -15,6 +15,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.advancedvirtualspace.core.instance.InstanceManager
 import com.advancedvirtualspace.core.storage.InstanceStorage
+import com.advancedvirtualspace.data.database.InstanceState
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
@@ -109,22 +110,28 @@ class CloneFlowUiTest {
         val secondLabel = findSecondAppLabel()
         pickAppThroughUi(secondLabel)
 
-        // 6) Both cards exist. The second clone's UI may have come to
-        //    the foreground over home (auto-launch) — dismiss it before
-        //    interacting with the grid again.
-        dismissCloneOverlayIfAny()
+        // 6) Both cards exist. The picker auto-launched the second clone
+        //    in the background; a real UI app stays in the foreground
+        //    over home. Let that launch reach its end (bounded), then
+        //    dismiss the clone's UI so the grid is interactive again.
         r.waitUntil(TIMEOUT) {
             r.onAllNodesWithText(secondLabel, substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         val secondUuid = awaitInstanceUuidForLabel(secondLabel)
             ?: failWith("second clone ($secondLabel) never appeared in instancesFlow()")
+        // The auto-launch pipeline runs AFTER the picker popped; give it
+        // time to either bring the clone up (RUNNING) or fail silently.
+        pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
+        waitInstanceSettled(secondUuid)
+        dismissCloneOverlayIfAny()
 
         // 7) Tap the probe card: the engine launches the clone AGAIN.
         //    The second run increments the probe's own persistent
         //    counter inside the sandbox — proof the tap really ran the
         //    app through the engine.
         waitInstanceSettled(probeUuid)
+        dismissCloneOverlayIfAny()
         val counter = File(probeFiles, "counter-default.txt")
         r.onNodeWithText(PROBE_LABEL, substring = true).performClick()
         r.waitUntil(LONG_TIMEOUT) {
@@ -236,10 +243,17 @@ class CloneFlowUiTest {
     /**
      * The first stock app visible in the picker that we are willing to
      * clone and run as the second app. Stable across API 30 default and
-     * API 35 google_apis CI images.
+     * API 35 google_apis CI images. Waits for the picker's app list to
+     * actually load before deciding (the list streams in asynchronously
+     * after the screen renders).
      */
     private fun findSecondAppLabel(): String {
         val r = compose
+        r.waitUntil(TIMEOUT) {
+            SECOND_APP_CANDIDATES.any { candidate ->
+                r.onAllNodesWithText(candidate).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
         for (label in SECOND_APP_CANDIDATES) {
             if (r.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()) {
                 return label
@@ -278,6 +292,12 @@ class CloneFlowUiTest {
             }
         }
     }
+
+    private fun instanceStateIs(uuid: String, wanted: InstanceState): Boolean =
+        runBlocking {
+            instanceManager.instancesFlow().first()
+                .firstOrNull { it.instanceId == uuid }?.state == wanted
+        }
 
     private fun awaitInstanceUuid(pkg: String): String? {
         repeat(20) {
