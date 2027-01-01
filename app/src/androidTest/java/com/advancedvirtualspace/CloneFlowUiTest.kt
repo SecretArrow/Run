@@ -232,7 +232,11 @@ class CloneFlowUiTest {
             r.onAllNodesWithText("Delete").fetchSemanticsNodes().isNotEmpty()
         }
         r.onNodeWithText("Delete").performClick()
-        r.waitUntil(LONG_TIMEOUT) { !textExists("Ui Probe Clone", substring = true) }
+        // NOTE: snackbars never auto-dismiss under the CI's disabled
+        // animations, so the 'Ui Probe Clone deleted' snackbar LINGERS.
+        // Wait for the CARD's exact text to go (the snackbar text is not
+        // an exact match, so it cannot keep this alive).
+        r.waitUntil(LONG_TIMEOUT) { !textExists("Ui Probe Clone") }
 
         // 12) Delete the second app's clone the same way; home returns
         //     to the empty state.
@@ -244,7 +248,7 @@ class CloneFlowUiTest {
             r.onAllNodesWithText("Delete").fetchSemanticsNodes().isNotEmpty()
         }
         r.onNodeWithText("Delete").performClick()
-        r.waitUntil(LONG_TIMEOUT) { !textExists(SECOND_LABEL, substring = true) }
+        r.waitUntil(LONG_TIMEOUT) { !textExists(secondCardName) }
         r.waitUntil(TIMEOUT) { textExists("No clones yet") }
     }
 
