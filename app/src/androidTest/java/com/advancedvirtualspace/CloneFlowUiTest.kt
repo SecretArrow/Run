@@ -140,8 +140,13 @@ class CloneFlowUiTest {
             ?: failWith("second clone never appeared in instancesFlow()")
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
         // Dismiss it the way a user does (BACK) — the clone itself
-        // records that press, proving its UI really came up.
-        dismissCloneOverlayIfAny()
+        // records that press, proving its UI really came up. NOTE: the
+        // scenario state is an UNRELIABLE coverage signal here (the
+        // engine's activity hooks keep reporting RESUMED even while a
+        // clone covers home, and engine launches can even recreate the
+        // host activity) — drive the dismissal off the ENGINE's own
+        // running-instance truth instead.
+        dismissCloneOverlayIfAny(secondUuid)
         waitInstanceSettled(secondUuid)
 
         // Marker proof from the second clone's own sandbox: it really
@@ -162,23 +167,18 @@ class CloneFlowUiTest {
         )
 
         // Home is interactive again: both cards are on the grid.
-        r.waitUntil(TIMEOUT) {
-            r.onAllNodesWithText(SECOND_LABEL, substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        r.waitUntil(TIMEOUT) { textExists(SECOND_LABEL, substring = true) }
 
         // 7) Tap the probe card: the engine launches the clone AGAIN.
         //    The second run increments the probe's own persistent
         //    counter inside the sandbox — proof the tap really ran the
         //    app through the engine.
         waitInstanceSettled(probeUuid)
-        dismissCloneOverlayIfAny()
         val counter = File(probeFiles, "counter-default.txt")
         r.onNodeWithText(PROBE_LABEL, substring = true).performClick()
-        r.waitUntil(LONG_TIMEOUT) {
-            r.onAllNodesWithText("Opening $PROBE_LABEL", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        // Engine launches can transiently recreate the host activity
+        // (compose hierarchy gone for a moment): poll tolerantly.
+        r.waitUntil(LONG_TIMEOUT) { textExists("Opening $PROBE_LABEL", substring = true) }
         assertTrue(
             "tapping the probe card did not run the clone a second time " +
                 "(counter at ${if (counter.isFile) counter.readText().trim() else "<missing>"}); " +
@@ -193,9 +193,10 @@ class CloneFlowUiTest {
         //    engine reports the clone RUNNING, dismiss its UI, then
         //    prove the second real run by the sandbox launch counter.
         waitInstanceSettled(secondUuid)
+        r.waitUntil(TIMEOUT) { textExists(SECOND_LABEL, substring = true) }
         r.onNodeWithText(SECOND_LABEL, substring = true).performClick()
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
-        dismissCloneOverlayIfAny()
+        dismissCloneOverlayIfAny(secondUuid)
         waitInstanceSettled(secondUuid)
         assertTrue(
             "tapping the second card did not run that clone again " +
@@ -205,6 +206,7 @@ class CloneFlowUiTest {
         )
 
         // 9) Long-press the probe card -> manage dialog -> rename.
+        r.waitUntil(TIMEOUT) { textExists(PROBE_LABEL, substring = true) }
         r.onNodeWithText(PROBE_LABEL, substring = true)
             .performTouchInput { longClick() }
         r.waitForIdle()
@@ -217,9 +219,7 @@ class CloneFlowUiTest {
         r.onNodeWithText("Save").performClick()
 
         // 10) The card now shows the new name.
-        r.waitUntil(TIMEOUT) {
-            r.onAllNodesWithText("Ui Probe Clone").fetchSemanticsNodes().isNotEmpty()
-        }
+        r.waitUntil(TIMEOUT) { textExists("Ui Probe Clone") }
 
         // 11) Delete the renamed probe clone: long-press -> Delete.
         r.onNodeWithText("Ui Probe Clone").performTouchInput { longClick() }
@@ -228,13 +228,11 @@ class CloneFlowUiTest {
             r.onAllNodesWithText("Delete").fetchSemanticsNodes().isNotEmpty()
         }
         r.onNodeWithText("Delete").performClick()
-        r.waitUntil(LONG_TIMEOUT) {
-            r.onAllNodesWithText("Ui Probe Clone", substring = true)
-                .fetchSemanticsNodes().isEmpty()
-        }
+        r.waitUntil(LONG_TIMEOUT) { !textExists("Ui Probe Clone", substring = true) }
 
         // 12) Delete the second app's clone the same way; home returns
         //     to the empty state.
+        r.waitUntil(TIMEOUT) { textExists(SECOND_LABEL, substring = true) }
         r.onNodeWithText(SECOND_LABEL, substring = true)
             .performTouchInput { longClick() }
         r.waitForIdle()
@@ -242,13 +240,8 @@ class CloneFlowUiTest {
             r.onAllNodesWithText("Delete").fetchSemanticsNodes().isNotEmpty()
         }
         r.onNodeWithText("Delete").performClick()
-        r.waitUntil(LONG_TIMEOUT) {
-            r.onAllNodesWithText(SECOND_LABEL, substring = true)
-                .fetchSemanticsNodes().isEmpty()
-        }
-        r.waitUntil(TIMEOUT) {
-            r.onAllNodesWithText("No clones yet").fetchSemanticsNodes().isNotEmpty()
-        }
+        r.waitUntil(LONG_TIMEOUT) { !textExists(SECOND_LABEL, substring = true) }
+        r.waitUntil(TIMEOUT) { textExists("No clones yet") }
     }
 
     // ------------------------------------------------------------------
@@ -296,23 +289,42 @@ class CloneFlowUiTest {
     }.getOrDefault(true)
 
     /**
-     * The engine launches clone UIs over home. If anything covers
-     * MainActivity (its scenario state is below RESUMED), press BACK
-     * until home owns the screen again. Natural recovery is tried first
-     * (transitions settle on their own); BACK is only injected while an
-     * overlay really holds the foreground — never on a resumed home.
-     * Does nothing when home is already on top (e.g. the NoDisplay
-     * first probe finishes at once).
+     * Recreate-tolerant text probe for waitUntil conditions: a false
+     * result while the compose hierarchy is transiently unavailable just
+     * means "not (yet)" — the poller will retry.
      */
-    private fun dismissCloneOverlayIfAny() {
-        val scenario = compose.activityRule.scenario
-        pollUntil(10_000) { scenario.state == Lifecycle.State.RESUMED }
+    private fun textExists(text: String, substring: Boolean = false): Boolean =
+        runCatching {
+            if (substring) {
+                compose.onAllNodesWithText(text, substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            } else {
+                compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            }
+        }.getOrDefault(false)
+
+    /**
+     * Dismisses a running clone's UI the way a user does: BACK. Driven
+     * off the ENGINE's running-instance truth, not the activity
+     * scenario: the engine's hooks make the scenario state an
+     * unreliable coverage signal (it can read RESUMED even while a
+     * clone covers home). BACK is only injected while the clone's
+     * activity really exists, so a resumed home is never back-pressed.
+     * A UI app that swallows BACK falls back to an engine stop.
+     */
+    private fun dismissCloneOverlayIfAny(uuid: String) {
         var attempts = 0
-        while (attempts < 4 && scenario.state != Lifecycle.State.RESUMED) {
+        while (attempts < 4 && runBlocking { instanceManager.isInstanceRunning(uuid) }) {
             Espresso.pressBack()
-            pollUntil(5_000) { scenario.state == Lifecycle.State.RESUMED }
+            if (pollUntil(5_000) { !runBlocking { instanceManager.isInstanceRunning(uuid) } }) {
+                break
+            }
             attempts++
         }
+        if (runBlocking { instanceManager.isInstanceRunning(uuid) }) {
+            runBlocking { instanceManager.stopInstance(uuid, force = false).getOrThrow() }
+        }
+        pollUntil(5_000) { compose.activityRule.scenario.state == Lifecycle.State.RESUMED }
         runCatching { compose.waitForIdle() }
     }
 
