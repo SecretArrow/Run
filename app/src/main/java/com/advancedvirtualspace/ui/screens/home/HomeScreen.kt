@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.advancedvirtualspace.core.util.EngineLog
 import com.advancedvirtualspace.ui.screens.common.appIconState
 import com.advancedvirtualspace.ui.viewmodel.HomeViewModel
 import com.advancedvirtualspace.ui.viewmodel.HomeViewModel.CloneCard
@@ -72,6 +73,12 @@ fun HomeScreen(
 ) {
     val cards by viewModel.cards.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+
+    // Debug aid: what the grid actually renders, versus what the
+    // ViewModel emitted (mismatches localize stale-pipeline bugs).
+    LaunchedEffect(cards) {
+        EngineLog.d("HomeScreen", "grid sees ${cards.size} cards")
+    }
 
     var manageTarget by remember { mutableStateOf<CloneCard?>(null) }
     var renameTarget by remember { mutableStateOf<CloneCard?>(null) }

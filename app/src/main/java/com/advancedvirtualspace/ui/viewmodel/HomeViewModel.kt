@@ -3,6 +3,7 @@ package com.advancedvirtualspace.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.advancedvirtualspace.core.instance.InstanceManager
+import com.advancedvirtualspace.core.util.EngineLog
 import com.advancedvirtualspace.data.entity.InstanceEntity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -45,7 +47,14 @@ class HomeViewModel @Inject constructor(
         instanceManager.appsFlow()
     ) { instances, _ ->
         instances.map { it.toCard() }.sortedByDescending { it.createdAt }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
+        .onEach { cards ->
+            EngineLog.d(
+                TAG,
+                "cards emitted: ${cards.joinToString { it.displayName }}"
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // Channel (not StateFlow): StateFlow conflates, so a fast "cloned"
     // followed by "Opening" would drop the first message on the floor.
@@ -96,4 +105,8 @@ class HomeViewModel @Inject constructor(
         packageName = appId,
         createdAt = createdAt.time
     )
+
+    private companion object {
+        const val TAG = "HomeViewModel"
+    }
 }
