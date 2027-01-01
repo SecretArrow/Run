@@ -172,7 +172,9 @@ class CloneFlowUiTest {
         //    app through the engine.
         waitInstanceSettled(probeUuid)
         val counter = File(probeFiles, "counter-default.txt")
-        r.onNodeWithText(PROBE_LABEL, substring = true).performClick()
+        // Exact card text: lingering 'Opening…' snackbars contain the
+        // label too and would make a substring match ambiguous.
+        r.onNodeWithText(PROBE_CARD).performClick()
         // Engine launches can transiently recreate the host activity
         // (compose hierarchy gone for a moment): poll tolerantly.
         r.waitUntil(LONG_TIMEOUT) { textExists("Opening $PROBE_LABEL", substring = true) }
@@ -190,8 +192,8 @@ class CloneFlowUiTest {
         //    engine reports the clone RUNNING, dismiss its UI, then
         //    prove the second real run by the sandbox launch counter.
         waitInstanceSettled(secondUuid)
-        r.waitUntil(TIMEOUT) { textExists(SECOND_LABEL, substring = true) }
-        r.onNodeWithText(SECOND_LABEL, substring = true).performClick()
+        r.waitUntil(TIMEOUT) { textExists(SECOND_CARD) }
+        r.onNodeWithText(SECOND_CARD).performClick()
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
         // The re-run brings its UI up again; dismiss through the engine.
         waitInstanceSettled(secondUuid)
@@ -204,8 +206,8 @@ class CloneFlowUiTest {
         )
 
         // 9) Long-press the probe card -> manage dialog -> rename.
-        r.waitUntil(TIMEOUT) { textExists(PROBE_LABEL, substring = true) }
-        r.onNodeWithText(PROBE_LABEL, substring = true)
+        r.waitUntil(TIMEOUT) { textExists(PROBE_CARD) }
+        r.onNodeWithText(PROBE_CARD)
             .performTouchInput { longClick() }
         r.waitForIdle()
         r.waitUntil(TIMEOUT) {
@@ -230,8 +232,8 @@ class CloneFlowUiTest {
 
         // 12) Delete the second app's clone the same way; home returns
         //     to the empty state.
-        r.waitUntil(TIMEOUT) { textExists(SECOND_LABEL, substring = true) }
-        r.onNodeWithText(SECOND_LABEL, substring = true)
+        r.waitUntil(TIMEOUT) { textExists(SECOND_CARD) }
+        r.onNodeWithText(SECOND_CARD)
             .performTouchInput { longClick() }
         r.waitForIdle()
         r.waitUntil(TIMEOUT) {
@@ -373,8 +375,12 @@ class CloneFlowUiTest {
     private companion object {
         const val PROBE_PKG = "com.advancedvirtualspace.probe"
         const val PROBE_LABEL = "AVS Engine Probe"
+        // The test starts from an empty home (asserted), so both clones
+        // are the first of their kind: '#1'.
+        const val PROBE_CARD = "AVS Engine Probe #1"
         const val SECOND_PKG = "com.advancedvirtualspace.probe2"
         const val SECOND_LABEL = "AVS Second Probe"
+        const val SECOND_CARD = "AVS Second Probe #1"
         const val TIMEOUT = 30_000L
         const val LONG_TIMEOUT = 180_000L
     }

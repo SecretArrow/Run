@@ -57,6 +57,12 @@ object ActivityThreadHook {
             }
 
             // 2) Wrap instrumentation to track plugin activity lifecycles.
+            //    The instrumented-test runner (or any app-level custom
+            //    instrumentation) MUST be preserved: EngineInstrumentation
+            //    is a delegating proxy, never a replacement — replacing
+            //    the runner starved its activity-lifecycle feed and wedged
+            //    ActivityScenario teardowns ("Activity never becomes
+            //    DESTROYED").
             val instrumentationField = activityThreadClass
                 .getDeclaredField("mInstrumentation")
                 .apply { isAccessible = true }
@@ -65,7 +71,14 @@ object ActivityThreadHook {
             if (currentInstrumentation !is EngineInstrumentation ||
                 currentInstrumentation.controller !== controller
             ) {
-                instrumentationField.set(current, EngineInstrumentation(controller))
+                // Unwrap so we never chain proxy over proxy.
+                val underlying =
+                    (currentInstrumentation as? EngineInstrumentation)?.delegate
+                        ?: currentInstrumentation
+                instrumentationField.set(
+                    current,
+                    EngineInstrumentation(controller, underlying)
+                )
             }
 
             installed = true
@@ -105,23 +118,30 @@ class EngineHCallback(
 }
 
 /**
- * Transparent [Instrumentation] wrapper: notifies the controller about
- * plugin activity creation/destruction while delegating every call to the
- * default implementation.
+ * Delegating [Instrumentation] proxy: notifies the controller about
+ * plugin activity creation/destruction, then forwards EVERY call to the
+ * instrumentation it replaced (the test runner in instrumented runs, the
+ * default instrumentation in production). A bare replacement starves
+ * the previous instrumentation's lifecycle feed.
  */
 class EngineInstrumentation(
-    val controller: EngineLaunchController
+    val controller: EngineLaunchController,
+    val delegate: Instrumentation? = null
 ) : Instrumentation() {
+
+    private fun chain(call: Instrumentation.() -> Unit) {
+        (delegate ?: this).call()
+    }
 
     override fun callApplicationOnCreate(app: Application) {
         patchOpPackageName(app.baseContext)
-        super.callApplicationOnCreate(app)
+        chain { callApplicationOnCreate(app) }
     }
 
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
         patchOpPackageName(activity.baseContext)
         controller.onPluginActivityCreated(activity)
-        super.callActivityOnCreate(activity, icicle)
+        chain { callActivityOnCreate(activity, icicle) }
     }
 
     override fun callActivityOnCreate(
@@ -131,12 +151,57 @@ class EngineInstrumentation(
     ) {
         patchOpPackageName(activity.baseContext)
         controller.onPluginActivityCreated(activity)
-        super.callActivityOnCreate(activity, icicle, persistentState)
+        chain { callActivityOnCreate(activity, icicle, persistentState) }
+    }
+
+    override fun callActivityOnStart(activity: Activity) {
+        chain { callActivityOnStart(activity) }
+    }
+
+    override fun callActivityOnResume(activity: Activity) {
+        patchOpPackageName(activity.baseContext)
+        chain { callActivityOnResume(activity) }
+    }
+
+    override fun callActivityOnPause(activity: Activity) {
+        chain { callActivityOnPause(activity) }
+    }
+
+    override fun callActivityOnStop(activity: Activity) {
+        chain { callActivityOnStop(activity) }
+    }
+
+    override fun callActivityOnRestart(activity: Activity) {
+        chain { callActivityOnRestart(activity) }
     }
 
     override fun callActivityOnDestroy(activity: Activity) {
         controller.onPluginActivityDestroyed(activity)
-        super.callActivityOnDestroy(activity)
+        chain { callActivityOnDestroy(activity) }
+    }
+
+    override fun callActivityOnRestoreInstanceState(activity: Activity, savedInstanceState: Bundle) {
+        chain { callActivityOnRestoreInstanceState(activity, savedInstanceState) }
+    }
+
+    override fun callActivityOnSaveInstanceState(activity: Activity, outState: Bundle) {
+        chain { callActivityOnSaveInstanceState(activity, outState) }
+    }
+
+    override fun callActivityOnPostCreate(activity: Activity, savedInstanceState: Bundle?) {
+        chain { callActivityOnPostCreate(activity, savedInstanceState) }
+    }
+
+    override fun callActivityOnPostCreate(
+        activity: Activity,
+        savedInstanceState: Bundle?,
+        persistentState: PersistableBundle?
+    ) {
+        chain { callActivityOnPostCreate(activity, savedInstanceState, persistentState) }
+    }
+
+    override fun callActivityOnNewIntent(activity: Activity, intent: Intent) {
+        chain { callActivityOnNewIntent(activity, intent) }
     }
 
     /**
