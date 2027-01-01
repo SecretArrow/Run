@@ -20,6 +20,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -59,6 +60,24 @@ class CloneFlowUiTest {
     @Before
     fun setUp() {
         hiltRule.inject()
+    }
+
+    @After
+    fun tearDown() {
+        // Best-effort: a failure mid-flow must never leave a clone's UI
+        // covering home (that also wedges the shared scenario teardown)
+        // nor leave sandbox state for later test classes.
+        runBlocking {
+            val leftovers = instanceManager.instancesFlow().first().filter {
+                it.appId == PROBE_PKG || it.appId == SECOND_PKG
+            }
+            for (row in leftovers) {
+                runCatching { instanceManager.stopInstance(row.instanceId, force = false) }
+                runCatching { instanceManager.deleteInstance(row.instanceId) }
+                runCatching { instanceManager.purgeInstance(row.instanceId) }
+                runCatching { storage.deleteInstanceTree(row.instanceId) }
+            }
+        }
     }
 
     @Test
@@ -112,19 +131,16 @@ class CloneFlowUiTest {
             r.onAllNodesWithText(SECOND_LABEL).fetchSemanticsNodes().isNotEmpty()
         }
         pickAppThroughUi(SECOND_LABEL)
-
-        // 6) Both cards exist. The picker auto-launched the second clone
-        //    in the background; its UI is in the foreground over home.
-        //    Dismiss it the way a user does (BACK) — the clone itself
-        //    records that press, proving its UI really came up — then
-        //    let the engine settle before touching the grid again.
-        r.waitUntil(TIMEOUT) {
-            r.onAllNodesWithText(SECOND_LABEL, substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        // 6) The second clone exists and the picker auto-launched it in
+        //    the background; its UI is in the foreground OVER home, so
+        //    compose queries against home are unavailable until it is
+        //    dismissed. Use non-compose signals (instance state, files)
+        //    first, bring home back, and only then query the UI.
         val secondUuid = awaitInstanceUuid(SECOND_PKG)
             ?: failWith("second clone never appeared in instancesFlow()")
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
+        // Dismiss it the way a user does (BACK) — the clone itself
+        // records that press, proving its UI really came up.
         dismissCloneOverlayIfAny()
         waitInstanceSettled(secondUuid)
 
@@ -144,6 +160,12 @@ class CloneFlowUiTest {
                 "${secondBack.absolutePath} is missing",
             pollUntil(LONG_TIMEOUT) { secondBack.isFile }
         )
+
+        // Home is interactive again: both cards are on the grid.
+        r.waitUntil(TIMEOUT) {
+            r.onAllNodesWithText(SECOND_LABEL, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
 
         // 7) Tap the probe card: the engine launches the clone AGAIN.
         //    The second run increments the probe's own persistent
@@ -165,15 +187,14 @@ class CloneFlowUiTest {
         )
 
         // 8) Tap the second app's card: the engine launches it AGAIN
-        //    (snackbar = launchInstance reported success); its UI comes
-        //    up over home and is dismissed with BACK, and the launch
-        //    counter inside its sandbox proves the second real run.
+        //    and its UI comes up over home. While home is covered, the
+        //    compose hierarchy of the test activity may be unavailable,
+        //    so drive this phase on non-compose signals: wait until the
+        //    engine reports the clone RUNNING, dismiss its UI, then
+        //    prove the second real run by the sandbox launch counter.
         waitInstanceSettled(secondUuid)
         r.onNodeWithText(SECOND_LABEL, substring = true).performClick()
-        r.waitUntil(LONG_TIMEOUT) {
-            r.onAllNodesWithText("Opening $SECOND_LABEL", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
         dismissCloneOverlayIfAny()
         waitInstanceSettled(secondUuid)
         assertTrue(
@@ -247,16 +268,16 @@ class CloneFlowUiTest {
                 r.onNodeWithText(label).performClick()
             } catch (e: AssertionError) {
                 // The picker already left the screen mid-retry — flow done.
-                if (r.onAllNodesWithText("Clone an app").fetchSemanticsNodes().isEmpty()) {
-                    return
-                }
+                if (pickerIsGone()) return
+                throw e
+            } catch (e: IllegalStateException) {
+                // "No compose hierarchies": a clone's UI is covering home.
+                // That can only happen after the picker popped — done.
+                if (pickerIsGone()) return
                 throw e
             }
             try {
-                r.waitUntil(LONG_TIMEOUT) {
-                    // The picker's top-bar title is gone once we're home.
-                    r.onAllNodesWithText("Clone an app").fetchSemanticsNodes().isEmpty()
-                }
+                r.waitUntil(LONG_TIMEOUT) { pickerIsGone() }
                 return
             } catch (e: ComposeTimeoutException) {
                 // Tap lost / clone failed with an error snackbar — tap again.
@@ -264,6 +285,15 @@ class CloneFlowUiTest {
         }
         failWith("tapping '$label' in the picker never produced a clone")
     }
+
+    /**
+     * The picker is gone once its top-bar title left the screen. While a
+     * clone's UI covers home, the test activity's compose hierarchy can
+     * be transiently unavailable — that also means the picker is gone.
+     */
+    private fun pickerIsGone(): Boolean = runCatching {
+        compose.onAllNodesWithText("Clone an app").fetchSemanticsNodes().isEmpty()
+    }.getOrDefault(true)
 
     /**
      * The engine launches clone UIs over home. If anything covers
@@ -283,7 +313,7 @@ class CloneFlowUiTest {
             pollUntil(5_000) { scenario.state == Lifecycle.State.RESUMED }
             attempts++
         }
-        compose.waitForIdle()
+        runCatching { compose.waitForIdle() }
     }
 
     /** Polls until the instance is not running; force-stops it otherwise. */
