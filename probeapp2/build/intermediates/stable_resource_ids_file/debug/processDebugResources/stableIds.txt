@@ -1,2 +1,0 @@
-com.advancedvirtualspace.probe2:string/second_probe_identity_token = 0x7f010001
-com.advancedvirtualspace.probe2:string/second_probe_app_name = 0x7f010000

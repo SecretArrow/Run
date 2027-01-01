@@ -15,3 +15,6 @@ app/build/
 *.p12
 *.pfx
 key-sign-apk.zip
+
+# Build outputs of EVERY module (never commit these)
+**/build/

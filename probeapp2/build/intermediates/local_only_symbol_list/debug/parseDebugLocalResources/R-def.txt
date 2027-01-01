@@ -1,4 +1,0 @@
-R_DEF: Internal format may change without notice
-local
-string second_probe_app_name
-string second_probe_identity_token
