@@ -109,11 +109,13 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           retention-days: 14
 
-      - name: Upload probe APK
+      - name: Upload probe APKs
         uses: actions/upload-artifact@v4
         with:
           name: apk-probe
-          path: probeapp/build/outputs/apk/debug/*.apk
+          path: |
+            probeapp/build/outputs/apk/debug/*.apk
+            probeapp2/build/outputs/apk/debug/*.apk
           retention-days: 14
 
   instrumented:
@@ -152,7 +154,7 @@ jobs:
       # 2-core runner (observed: "No compatible devices connected").
       - name: Pre-build so the emulator never waits on Gradle
         run: |
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :probeapp:assembleDebug --stacktrace
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :probeapp:assembleDebug :probeapp2:assembleDebug --stacktrace
 
       - name: Run instrumented E2E tests + two-phase restart persistence
         uses: reactivecircus/android-emulator-runner@v2
@@ -189,9 +191,10 @@ jobs:
             sleep 90
             for i in 1 2 3 4 5; do adb install -r -t app/build/outputs/apk/debug/app-debug.apk && break; sleep 20; done
             for i in 1 2 3 4 5; do adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && break; sleep 20; done
-            # CloneFlowUiTest clones the probe THROUGH THE UI, so the probe
-            # must be present as a normally installed app.
+            # CloneFlowUiTest clones the probes THROUGH THE UI, so the
+            # probes must be present as normally installed apps.
             for i in 1 2 3 4 5; do adb install -r -t $(ls probeapp/build/outputs/apk/debug/*.apk | head -1) && break; sleep 20; done
+            for i in 1 2 3 4 5; do adb install -r -t $(ls probeapp2/build/outputs/apk/debug/*.apk | head -1) && break; sleep 20; done
             adb shell settings put global hidden_api_policy 1
             adb shell am instrument -w com.advancedvirtualspace.test/com.advancedvirtualspace.HiltTestRunner > full_suite.log 2>&1; cat full_suite.log
             grep -q "^OK (" full_suite.log && echo 0 > suite.rc || echo 1 > suite.rc

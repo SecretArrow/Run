@@ -1,0 +1,56 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.advancedvirtualspace.probe2"
+4    android:versionCode="1"
+5    android:versionName="1.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="29"
+9        android:targetSdkVersion="35" />
+10
+11    <application
+11-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:4:5-32:19
+12        android:debuggable="true"
+13        android:extractNativeLibs="false"
+14        android:hasCode="true"
+14-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:6:9-31
+15        android:label="@string/second_probe_app_name" >
+15-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:5:9-54
+16
+17        <!--
+18          Second execution probe for the UI-level E2E suite. Unlike the
+19          NoDisplay first probe (com.advancedvirtualspace.probe), this one
+20          has a REAL, visible UI: when the container engine launches it,
+21          its activity comes to the foreground over the host's home screen
+22          — exactly how a cloned Parallel Space app looks to the user.
+23
+24          The activity records every launch and every BACK press into its
+25          instance-scoped filesDir, so the host test can prove end-to-end:
+26            1. the clone really executed (launch counter),
+27            2. its UI really covered home (back counter after dismissal).
+28          Stock system apps (e.g. Clock) were tried here before, but they
+29          query their own non-exported providers from inside the host
+30          process and crash it; this probe is fully self-contained.
+31        -->
+32        <activity
+32-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:23:9-31:20
+33            android:name="com.advancedvirtualspace.probe2.SecondProbeActivity"
+33-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:24:13-48
+34            android:exported="true"
+34-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:25:13-36
+35            android:theme="@android:style/Theme.Material.Light.NoActionBar" >
+35-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:26:13-76
+36            <intent-filter>
+36-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:27:13-30:29
+37                <action android:name="android.intent.action.MAIN" />
+37-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:28:17-69
+37-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:28:25-66
+38
+39                <category android:name="android.intent.category.LAUNCHER" />
+39-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:29:17-77
+39-->/home/z/my-project/Run/probeapp2/src/main/AndroidManifest.xml:29:27-74
+40            </intent-filter>
+41        </activity>
+42    </application>
+43
+44</manifest>

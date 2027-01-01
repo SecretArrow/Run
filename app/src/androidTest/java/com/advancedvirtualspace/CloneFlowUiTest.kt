@@ -100,31 +100,50 @@ class CloneFlowUiTest {
             pollUntil(LONG_TIMEOUT) { marker.isFile }
         )
 
-        // 5) Clone a SECOND real app — "several apps" must work, not
-        //    just the probe. Prefer stable stock apps present on both
-        //    CI emulator images (API 30 default and API 35 google_apis).
+        // 5) Clone a SECOND real app with a real, visible UI. CI
+        //    installs the dedicated "AVS Second Probe" alongside the
+        //    first probe. (Stock system apps are not usable here: e.g.
+        //    Clock queries its own non-exported provider from inside
+        //    our host process and crashes it.) Several apps must clone
+        //    and run, not just the probe.
         r.onNodeWithText("Clone app").performClick()
+        // This wait also proves the picker's app list streamed in.
         r.waitUntil(TIMEOUT) {
-            r.onAllNodesWithText("Clone an app").fetchSemanticsNodes().isNotEmpty()
+            r.onAllNodesWithText(SECOND_LABEL).fetchSemanticsNodes().isNotEmpty()
         }
-        val secondLabel = findSecondAppLabel()
-        pickAppThroughUi(secondLabel)
+        pickAppThroughUi(SECOND_LABEL)
 
         // 6) Both cards exist. The picker auto-launched the second clone
-        //    in the background; a real UI app stays in the foreground
-        //    over home. Let that launch reach its end (bounded), then
-        //    dismiss the clone's UI so the grid is interactive again.
+        //    in the background; its UI is in the foreground over home.
+        //    Dismiss it the way a user does (BACK) — the clone itself
+        //    records that press, proving its UI really came up — then
+        //    let the engine settle before touching the grid again.
         r.waitUntil(TIMEOUT) {
-            r.onAllNodesWithText(secondLabel, substring = true)
+            r.onAllNodesWithText(SECOND_LABEL, substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        val secondUuid = awaitInstanceUuidForLabel(secondLabel)
-            ?: failWith("second clone ($secondLabel) never appeared in instancesFlow()")
-        // The auto-launch pipeline runs AFTER the picker popped; give it
-        // time to either bring the clone up (RUNNING) or fail silently.
+        val secondUuid = awaitInstanceUuid(SECOND_PKG)
+            ?: failWith("second clone never appeared in instancesFlow()")
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
-        waitInstanceSettled(secondUuid)
         dismissCloneOverlayIfAny()
+        waitInstanceSettled(secondUuid)
+
+        // Marker proof from the second clone's own sandbox: it really
+        // executed, and it really received the BACK dismissal (only a
+        // foreground activity can be BACK-pressed).
+        val secondFiles = File(storage.dataDir(secondUuid), "files")
+        val secondLaunch = File(secondFiles, "second-launch.txt")
+        val secondBack = File(secondFiles, "second-back.txt")
+        assertTrue(
+            "the second app's clone never really executed: " +
+                "${secondLaunch.absolutePath} is missing",
+            pollUntil(LONG_TIMEOUT) { secondLaunch.isFile }
+        )
+        assertTrue(
+            "the second clone's UI never received the BACK dismissal: " +
+                "${secondBack.absolutePath} is missing",
+            pollUntil(LONG_TIMEOUT) { secondBack.isFile }
+        )
 
         // 7) Tap the probe card: the engine launches the clone AGAIN.
         //    The second run increments the probe's own persistent
@@ -142,21 +161,27 @@ class CloneFlowUiTest {
             "tapping the probe card did not run the clone a second time " +
                 "(counter at ${if (counter.isFile) counter.readText().trim() else "<missing>"}); " +
                 "launch success was reported without real execution",
-            pollUntil(LONG_TIMEOUT) {
-                counter.isFile && (counter.readText().trim().toIntOrNull() ?: 0) >= 2
-            }
+            pollUntil(LONG_TIMEOUT) { counterValue(counter) >= 2 }
         )
 
-        // 8) Tap the second app's card: the engine launches it too
-        //    (snackbar = launchInstance reported success), then close
-        //    the clone's UI and return to home.
+        // 8) Tap the second app's card: the engine launches it AGAIN
+        //    (snackbar = launchInstance reported success); its UI comes
+        //    up over home and is dismissed with BACK, and the launch
+        //    counter inside its sandbox proves the second real run.
         waitInstanceSettled(secondUuid)
-        r.onNodeWithText(secondLabel, substring = true).performClick()
+        r.onNodeWithText(SECOND_LABEL, substring = true).performClick()
         r.waitUntil(LONG_TIMEOUT) {
-            r.onAllNodesWithText("Opening $secondLabel", substring = true)
+            r.onAllNodesWithText("Opening $SECOND_LABEL", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         dismissCloneOverlayIfAny()
+        waitInstanceSettled(secondUuid)
+        assertTrue(
+            "tapping the second card did not run that clone again " +
+                "(launch counter at " +
+                "${if (secondLaunch.isFile) secondLaunch.readText().trim() else "<missing>"})",
+            pollUntil(LONG_TIMEOUT) { counterValue(secondLaunch) >= 2 }
+        )
 
         // 9) Long-press the probe card -> manage dialog -> rename.
         r.onNodeWithText(PROBE_LABEL, substring = true)
@@ -189,7 +214,7 @@ class CloneFlowUiTest {
 
         // 12) Delete the second app's clone the same way; home returns
         //     to the empty state.
-        r.onNodeWithText(secondLabel, substring = true)
+        r.onNodeWithText(SECOND_LABEL, substring = true)
             .performTouchInput { longClick() }
         r.waitForIdle()
         r.waitUntil(TIMEOUT) {
@@ -197,7 +222,7 @@ class CloneFlowUiTest {
         }
         r.onNodeWithText("Delete").performClick()
         r.waitUntil(LONG_TIMEOUT) {
-            r.onAllNodesWithText(secondLabel, substring = true)
+            r.onAllNodesWithText(SECOND_LABEL, substring = true)
                 .fetchSemanticsNodes().isEmpty()
         }
         r.waitUntil(TIMEOUT) {
@@ -241,44 +266,24 @@ class CloneFlowUiTest {
     }
 
     /**
-     * The first stock app visible in the picker that we are willing to
-     * clone and run as the second app. Stable across API 30 default and
-     * API 35 google_apis CI images. Waits for the picker's app list to
-     * actually load before deciding (the list streams in asynchronously
-     * after the screen renders).
-     */
-    private fun findSecondAppLabel(): String {
-        val r = compose
-        r.waitUntil(TIMEOUT) {
-            SECOND_APP_CANDIDATES.any { candidate ->
-                r.onAllNodesWithText(candidate).fetchSemanticsNodes().isNotEmpty()
-            }
-        }
-        for (label in SECOND_APP_CANDIDATES) {
-            if (r.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()) {
-                return label
-            }
-        }
-        failWith(
-            "none of $SECOND_APP_CANDIDATES is installed on this image — " +
-                "cannot test cloning a second real app"
-        )
-    }
-
-    /**
      * The engine launches clone UIs over home. If anything covers
      * MainActivity (its scenario state is below RESUMED), press BACK
-     * until home owns the screen again. Does nothing when home is on
-     * top (e.g. the probe clone has no visible UI and finishes at once).
+     * until home owns the screen again. Natural recovery is tried first
+     * (transitions settle on their own); BACK is only injected while an
+     * overlay really holds the foreground — never on a resumed home.
+     * Does nothing when home is already on top (e.g. the NoDisplay
+     * first probe finishes at once).
      */
     private fun dismissCloneOverlayIfAny() {
         val scenario = compose.activityRule.scenario
+        pollUntil(10_000) { scenario.state == Lifecycle.State.RESUMED }
         var attempts = 0
-        while (attempts < 5 && scenario.state != Lifecycle.State.RESUMED) {
+        while (attempts < 4 && scenario.state != Lifecycle.State.RESUMED) {
             Espresso.pressBack()
             pollUntil(5_000) { scenario.state == Lifecycle.State.RESUMED }
             attempts++
         }
+        compose.waitForIdle()
     }
 
     /** Polls until the instance is not running; force-stops it otherwise. */
@@ -311,18 +316,9 @@ class CloneFlowUiTest {
         return null
     }
 
-    /** Looks up the instance row whose display name starts with [prefix]. */
-    private fun awaitInstanceUuidForLabel(prefix: String): String? {
-        repeat(20) {
-            val uuid = runBlocking {
-                instanceManager.instancesFlow().first()
-                    .firstOrNull { it.displayName.startsWith(prefix) }?.instanceId
-            }
-            if (uuid != null) return uuid
-            Thread.sleep(500)
-        }
-        return null
-    }
+    /** Reads "name=N"-style probe counter files. */
+    private fun counterValue(f: File): Int =
+        if (f.isFile) f.readText().substringAfterLast('=').trim().toIntOrNull() ?: 0 else 0
 
     /** Bounded poll on the instrumentation thread (no compose semantics). */
     private fun pollUntil(timeoutMs: Long, cond: () -> Boolean): Boolean {
@@ -342,8 +338,8 @@ class CloneFlowUiTest {
     private companion object {
         const val PROBE_PKG = "com.advancedvirtualspace.probe"
         const val PROBE_LABEL = "AVS Engine Probe"
-        val SECOND_APP_CANDIDATES =
-            listOf("Calculator", "Clock", "Calendar", "Camera")
+        const val SECOND_PKG = "com.advancedvirtualspace.probe2"
+        const val SECOND_LABEL = "AVS Second Probe"
         const val TIMEOUT = 30_000L
         const val LONG_TIMEOUT = 180_000L
     }

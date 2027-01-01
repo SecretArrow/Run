@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="second_probe_app_name">AVS Second Probe</string>
+    <string name="second_probe_identity_token">second-probe-resource-ok</string>
+</resources>

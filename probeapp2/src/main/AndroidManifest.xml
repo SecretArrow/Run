@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:label="@string/second_probe_app_name"
+        android:hasCode="true">
+
+        <!--
+          Second execution probe for the UI-level E2E suite. Unlike the
+          NoDisplay first probe (com.advancedvirtualspace.probe), this one
+          has a REAL, visible UI: when the container engine launches it,
+          its activity comes to the foreground over the host's home screen
+          — exactly how a cloned Parallel Space app looks to the user.
+
+          The activity records every launch and every BACK press into its
+          instance-scoped filesDir, so the host test can prove end-to-end:
+            1. the clone really executed (launch counter),
+            2. its UI really covered home (back counter after dismissal).
+          Stock system apps (e.g. Clock) were tried here before, but they
+          query their own non-exported providers from inside the host
+          process and crash it; this probe is fully self-contained.
+        -->
+        <activity
+            android:name=".SecondProbeActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

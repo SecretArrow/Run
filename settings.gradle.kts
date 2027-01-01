@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "Run"
 include(":app")
 include(":probeapp")
+include(":probeapp2")
