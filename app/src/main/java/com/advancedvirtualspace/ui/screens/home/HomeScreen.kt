@@ -2,6 +2,7 @@ package com.advancedvirtualspace.ui.screens.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -221,9 +222,14 @@ private fun CloneGrid(
 
 @Composable
 private fun AddCard(onAdd: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // Icon tile AND label are one tap target — see PickerAppCard.
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onAdd)
+    ) {
         Surface(
-            onClick = onAdd,
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
             border = BorderStroke(
@@ -261,7 +267,17 @@ private fun CloneCardItem(
     onOpen: (CloneCard) -> Unit,
     onManage: (CloneCard) -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // Icon tile AND label are one tap/long-press target — see PickerAppCard.
+    // (Tapping the app NAME under the tile must launch the clone.)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { onOpen(card) },
+                onLongClick = { onManage(card) }
+            )
+    ) {
         Box {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -270,10 +286,6 @@ private fun CloneCardItem(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .combinedClickable(
-                        onClick = { onOpen(card) },
-                        onLongClick = { onManage(card) }
-                    )
             ) {
                 Box(
                     contentAlignment = Alignment.Center,

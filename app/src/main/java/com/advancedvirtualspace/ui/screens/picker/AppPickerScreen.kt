@@ -1,5 +1,6 @@
 package com.advancedvirtualspace.ui.screens.picker
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -172,7 +173,16 @@ private fun PickerAppCard(
     alreadyCloned: Boolean,
     onPick: () -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // The WHOLE card — icon tile AND its label — is one tap target.
+    // Users (and the UI test) naturally tap the app NAME below the icon;
+    // when only the tile was clickable those taps vanished silently,
+    // which looked exactly like "cannot add app".
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPick)
+    ) {
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = if (alreadyCloned) {
@@ -180,7 +190,6 @@ private fun PickerAppCard(
             } else {
                 MaterialTheme.colorScheme.surfaceVariant
             },
-            onClick = onPick,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
