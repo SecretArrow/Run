@@ -1,7 +1,9 @@
 package com.advancedvirtualspace
 
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -196,8 +198,8 @@ class CloneFlowUiTest {
         //    engine reports the clone RUNNING, dismiss its UI, then
         //    prove the second real run by the sandbox launch counter.
         waitInstanceSettled(secondUuid)
-        r.waitUntil(TIMEOUT) { textExists(secondCardName) }
-        r.onNodeWithText(secondCardName).performClick()
+        r.waitUntil(TIMEOUT) { cardExists(secondCardName) }
+        r.onNode(hasText(secondCardName).and(hasClickAction())).performClick()
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
         // The re-run brings its UI up again; dismiss through the engine.
         waitInstanceSettled(secondUuid)
@@ -210,8 +212,8 @@ class CloneFlowUiTest {
         )
 
         // 9) Long-press the probe card -> manage dialog -> rename.
-        r.waitUntil(TIMEOUT) { textExists(probeCardName) }
-        r.onNodeWithText(probeCardName)
+        r.waitUntil(TIMEOUT) { cardExists(probeCardName) }
+        r.onNode(hasText(probeCardName).and(hasClickAction()))
             .performTouchInput { longClick() }
         r.waitForIdle()
         r.waitUntil(TIMEOUT) {
@@ -232,23 +234,37 @@ class CloneFlowUiTest {
             r.onAllNodesWithText("Delete").fetchSemanticsNodes().isNotEmpty()
         }
         r.onNodeWithText("Delete").performClick()
-        // NOTE: snackbars never auto-dismiss under the CI's disabled
-        // animations, so the 'Ui Probe Clone deleted' snackbar LINGERS.
-        // Wait for the CARD's exact text to go (the snackbar text is not
-        // an exact match, so it cannot keep this alive).
-        r.waitUntil(LONG_TIMEOUT) { !textExists("Ui Probe Clone") }
+        // Stage 1: the delete must remove the DB row.
+        val dbDeleted = pollUntil(TIMEOUT) {
+            runBlocking {
+                instanceManager.instancesFlow().first()
+                    .none { it.instanceId == probeUuid }
+            }
+        }
+        assertTrue("delete did not remove the instance row from the DB", dbDeleted)
+        // Stage 2: the CARD (a clickable node with the exact name) must
+        // leave the grid. Lingerers cannot keep this alive: dialog titles
+        // and 'X deleted' snackbars carry the text but no click action.
+        r.waitUntil(LONG_TIMEOUT) { !cardExists("Ui Probe Clone") }
 
         // 12) Delete the second app's clone the same way; home returns
         //     to the empty state.
-        r.waitUntil(TIMEOUT) { textExists(secondCardName) }
-        r.onNodeWithText(secondCardName)
+        r.waitUntil(TIMEOUT) { cardExists(secondCardName) }
+        r.onNode(hasText(secondCardName).and(hasClickAction()))
             .performTouchInput { longClick() }
         r.waitForIdle()
         r.waitUntil(TIMEOUT) {
             r.onAllNodesWithText("Delete").fetchSemanticsNodes().isNotEmpty()
         }
         r.onNodeWithText("Delete").performClick()
-        r.waitUntil(LONG_TIMEOUT) { !textExists(secondCardName) }
+        val secondDbDeleted = pollUntil(TIMEOUT) {
+            runBlocking {
+                instanceManager.instancesFlow().first()
+                    .none { it.instanceId == secondUuid }
+            }
+        }
+        assertTrue("delete did not remove the second instance row", secondDbDeleted)
+        r.waitUntil(LONG_TIMEOUT) { !cardExists(secondCardName) }
         r.waitUntil(TIMEOUT) { textExists("No clones yet") }
     }
 
@@ -295,6 +311,17 @@ class CloneFlowUiTest {
     private fun pickerIsGone(): Boolean = runCatching {
         compose.onAllNodesWithText("Clone an app").fetchSemanticsNodes().isEmpty()
     }.getOrDefault(true)
+
+    /**
+     * True when a CLICKABLE node carries this exact text — i.e. a clone
+     * card on the home grid. Matching the click action makes the checks
+     * immune to non-interactive lingerers (dialog titles, 'X deleted'
+     * snackbars, rename dialog fields).
+     */
+    private fun cardExists(name: String): Boolean = runCatching {
+        compose.onAllNodes(hasText(name).and(hasClickAction()))
+            .fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
 
     /**
      * Recreate-tolerant text probe for waitUntil conditions: a false
