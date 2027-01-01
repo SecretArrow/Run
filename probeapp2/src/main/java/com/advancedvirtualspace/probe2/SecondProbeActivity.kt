@@ -63,6 +63,12 @@ class SecondProbeActivity : Activity() {
         // A UI activity reaching RESUMED proves its UI really came up
         // over the host's home (not just background execution).
         bumpCounter(FILE_RESUMED)
+        // Deterministic self-exit: after a short hold — like a user who
+        // opened the app and left — finish through the NORMAL lifecycle,
+        // so the host's home returns without an engine force-stop (a
+        // forced double-finish of the stub record was observed to leave
+        // a zombie window covering home).
+        handler.postDelayed({ if (!isFinishing) finish() }, AUTO_EXIT_MS)
     }
 
     @Deprecated("Deprecated in Java")
@@ -90,6 +96,7 @@ class SecondProbeActivity : Activity() {
     }
 
     companion object {
+        const val AUTO_EXIT_MS = 15_000L
         const val FILE_LAUNCH = "second-launch.txt"
         const val FILE_RESUMED = "second-resumed.txt"
         const val FILE_BACK = "second-back.txt"

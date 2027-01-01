@@ -311,7 +311,14 @@ class CloneFlowUiTest {
         runCatching { compose.waitForIdle() }
     }
 
-    /** Polls until the instance is not running; force-stops it otherwise. */
+    /**
+     * Polls until the instance is not running (a UI clone holds the
+     * foreground for its hold time, then self-exits through the normal
+     * lifecycle). Force-stops it otherwise — and after any forced stop,
+     * waits for the finish to COMPLETE: a second finish while the first
+     * is still in flight was observed to leave a zombie ActivityRecord
+     * covering home ("Duplicate finish request" for the stub).
+     */
     private fun waitInstanceSettled(uuid: String) {
         val settled = pollUntil(20_000) {
             runBlocking { !instanceManager.isInstanceRunning(uuid) }
@@ -319,6 +326,9 @@ class CloneFlowUiTest {
         if (!settled) {
             runBlocking {
                 instanceManager.stopInstance(uuid, force = false).getOrThrow()
+            }
+            pollUntil(10_000) {
+                runBlocking { !instanceManager.isInstanceRunning(uuid) }
             }
         }
     }
