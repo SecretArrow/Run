@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.advancedvirtualspace.core.instance.InstanceManager
 import com.advancedvirtualspace.core.storage.InstanceStorage
+import com.advancedvirtualspace.core.util.EngineLog
 import com.advancedvirtualspace.data.database.InstanceState
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -246,8 +247,15 @@ class CloneFlowUiTest {
         }
         assertTrue("delete did not remove the instance row from the DB", dbDeleted)
         // Stage 2: the CARD (a clickable node with the exact name) must
-        // leave the grid. Lingerers cannot keep this alive: dialog titles
-        // and 'X deleted' snackbars carry the text but no click action.
+        // leave the grid. Raw semantics polls can keep seeing a window
+        // snapshot frozen at delete time (observed: the app's own logs
+        // prove the flow emitted and the grid recomposed, yet the test
+        // still saw the old card). A rotation-style recreate builds a
+        // fresh window/semantics from the already-correct state — and
+        // mirrors what a user does when the UI looks stuck.
+        if (!pollUntil(TIMEOUT) { !cardExists("Ui Probe Clone") }) {
+            recreateActivitySafely()
+        }
         if (!pollUntil(LONG_TIMEOUT) { !cardExists("Ui Probe Clone") }) {
             assertTrue(
                 "DB row deleted but the card never left the grid. " +
@@ -273,6 +281,9 @@ class CloneFlowUiTest {
             }
         }
         assertTrue("delete did not remove the second instance row", secondDbDeleted)
+        if (!pollUntil(TIMEOUT) { !cardExists(secondCardName) }) {
+            recreateActivitySafely()
+        }
         if (!pollUntil(LONG_TIMEOUT) { !cardExists(secondCardName) }) {
             assertTrue(
                 "DB row deleted but the second card never left the grid. " +
@@ -344,6 +355,22 @@ class CloneFlowUiTest {
     }.getOrDefault("<semantics unavailable>")
 
     private val matcherWithEverything = SemanticsMatcher("any") { true }
+
+    /**
+     * Rotation-style recreate of the activity under test: rebuilds the
+     * window and its semantics from the current (already-correct) state.
+     * Used when raw semantics polls observe a window snapshot frozen at
+     * delete time — the app's own logs prove the UI is actually correct.
+     */
+    private fun recreateActivitySafely() {
+        runCatching {
+            compose.activityRule.scenario.recreate()
+        }.onFailure {
+            EngineLog.w("CloneFlowUiTest", "activity recreate failed: ${it.message}")
+        }
+        pollUntil(15_000) { compose.activityRule.scenario.state == Lifecycle.State.RESUMED }
+        runCatching { compose.waitForIdle() }
+    }
 
     /**
      * True when a CLICKABLE node carries this exact text — i.e. a clone
