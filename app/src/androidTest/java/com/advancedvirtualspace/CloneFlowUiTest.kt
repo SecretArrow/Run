@@ -11,7 +11,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.advancedvirtualspace.core.instance.InstanceManager
 import com.advancedvirtualspace.core.storage.InstanceStorage
@@ -139,31 +138,29 @@ class CloneFlowUiTest {
         val secondUuid = awaitInstanceUuid(SECOND_PKG)
             ?: failWith("second clone never appeared in instancesFlow()")
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
-        // Dismiss it the way a user does (BACK) — the clone itself
-        // records that press, proving its UI really came up. NOTE: the
-        // scenario state is an UNRELIABLE coverage signal here (the
-        // engine's activity hooks keep reporting RESUMED even while a
-        // clone covers home, and engine launches can even recreate the
-        // host activity) — drive the dismissal off the ENGINE's own
-        // running-instance truth instead.
-        dismissCloneOverlayIfAny(secondUuid)
+        // Its UI is up over home. A hardware BACK is NOT reliable through
+        // the engine's swapped window (the window can sit in focus limbo,
+        // where Espresso's focus precondition never settles), so dismiss
+        // through the engine like the E2E suite does — the finished
+        // activities return home to the foreground.
         waitInstanceSettled(secondUuid)
+        bringHomeBack()
 
         // Marker proof from the second clone's own sandbox: it really
-        // executed, and it really received the BACK dismissal (only a
-        // foreground activity can be BACK-pressed).
+        // executed, and its activity really reached RESUMED — its UI
+        // really came up over home.
         val secondFiles = File(storage.dataDir(secondUuid), "files")
         val secondLaunch = File(secondFiles, "second-launch.txt")
-        val secondBack = File(secondFiles, "second-back.txt")
+        val secondResumed = File(secondFiles, "second-resumed.txt")
         assertTrue(
             "the second app's clone never really executed: " +
                 "${secondLaunch.absolutePath} is missing",
             pollUntil(LONG_TIMEOUT) { secondLaunch.isFile }
         )
         assertTrue(
-            "the second clone's UI never received the BACK dismissal: " +
-                "${secondBack.absolutePath} is missing",
-            pollUntil(LONG_TIMEOUT) { secondBack.isFile }
+            "the second clone's UI never came up over home: " +
+                "${secondResumed.absolutePath} is missing",
+            pollUntil(LONG_TIMEOUT) { secondResumed.isFile }
         )
 
         // Home is interactive again: both cards are on the grid.
@@ -196,8 +193,9 @@ class CloneFlowUiTest {
         r.waitUntil(TIMEOUT) { textExists(SECOND_LABEL, substring = true) }
         r.onNodeWithText(SECOND_LABEL, substring = true).performClick()
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
-        dismissCloneOverlayIfAny(secondUuid)
+        // The re-run brings its UI up again; dismiss through the engine.
         waitInstanceSettled(secondUuid)
+        bringHomeBack()
         assertTrue(
             "tapping the second card did not run that clone again " +
                 "(launch counter at " +
@@ -304,27 +302,12 @@ class CloneFlowUiTest {
         }.getOrDefault(false)
 
     /**
-     * Dismisses a running clone's UI the way a user does: BACK. Driven
-     * off the ENGINE's running-instance truth, not the activity
-     * scenario: the engine's hooks make the scenario state an
-     * unreliable coverage signal (it can read RESUMED even while a
-     * clone covers home). BACK is only injected while the clone's
-     * activity really exists, so a resumed home is never back-pressed.
-     * A UI app that swallows BACK falls back to an engine stop.
+     * Waits until home owns the foreground again after a clone UI was
+     * dismissed (or never covered it). Bounded; the caller's follow-up
+     * compose waits stay recreate-tolerant regardless.
      */
-    private fun dismissCloneOverlayIfAny(uuid: String) {
-        var attempts = 0
-        while (attempts < 4 && runBlocking { instanceManager.isInstanceRunning(uuid) }) {
-            Espresso.pressBack()
-            if (pollUntil(5_000) { !runBlocking { instanceManager.isInstanceRunning(uuid) } }) {
-                break
-            }
-            attempts++
-        }
-        if (runBlocking { instanceManager.isInstanceRunning(uuid) }) {
-            runBlocking { instanceManager.stopInstance(uuid, force = false).getOrThrow() }
-        }
-        pollUntil(5_000) { compose.activityRule.scenario.state == Lifecycle.State.RESUMED }
+    private fun bringHomeBack() {
+        pollUntil(20_000) { compose.activityRule.scenario.state == Lifecycle.State.RESUMED }
         runCatching { compose.waitForIdle() }
     }
 

@@ -58,6 +58,13 @@ class SecondProbeActivity : Activity() {
         setContentView(root)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // A UI activity reaching RESUMED proves its UI really came up
+        // over the host's home (not just background execution).
+        bumpCounter(FILE_RESUMED)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         bumpCounter(FILE_BACK)
@@ -84,6 +91,7 @@ class SecondProbeActivity : Activity() {
 
     companion object {
         const val FILE_LAUNCH = "second-launch.txt"
+        const val FILE_RESUMED = "second-resumed.txt"
         const val FILE_BACK = "second-back.txt"
         const val FILE_STATE = "second-state.txt"
     }
