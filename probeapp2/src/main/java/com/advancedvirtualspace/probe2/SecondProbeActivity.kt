@@ -68,7 +68,10 @@ class SecondProbeActivity : Activity() {
         // so the host's home returns without an engine force-stop (a
         // forced double-finish of the stub record was observed to leave
         // a zombie window covering home).
-        handler.postDelayed({ if (!isFinishing) finish() }, AUTO_EXIT_MS)
+        android.os.Handler(mainLooper).postDelayed(
+            { if (!isFinishing) finish() },
+            AUTO_EXIT_MS
+        )
     }
 
     @Deprecated("Deprecated in Java")
