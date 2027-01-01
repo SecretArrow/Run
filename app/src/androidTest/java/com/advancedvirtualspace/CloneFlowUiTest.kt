@@ -152,6 +152,8 @@ class CloneFlowUiTest {
         val secondFiles = File(storage.dataDir(secondUuid), "files")
         val secondLaunch = File(secondFiles, "second-launch.txt")
         val secondResumed = File(secondFiles, "second-resumed.txt")
+        val secondCardName = awaitDisplayName(secondUuid)
+            ?: failWith("second clone lost before its card tap")
         assertTrue(
             "the second app's clone never really executed: " +
                 "${secondLaunch.absolutePath} is missing",
@@ -172,9 +174,11 @@ class CloneFlowUiTest {
         //    app through the engine.
         waitInstanceSettled(probeUuid)
         val counter = File(probeFiles, "counter-default.txt")
-        // Exact card text: lingering 'Opening…' snackbars contain the
-        // label too and would make a substring match ambiguous.
-        r.onNodeWithText(PROBE_CARD).performClick()
+        // The card's real display name (the engine numbers clones
+        // globally): query it instead of assuming a fixed '#N'.
+        val probeCardName = awaitDisplayName(probeUuid)
+            ?: failWith("probe clone lost before its card tap")
+        r.onNodeWithText(probeCardName).performClick()
         // Engine launches can transiently recreate the host activity
         // (compose hierarchy gone for a moment): poll tolerantly.
         r.waitUntil(LONG_TIMEOUT) { textExists("Opening $PROBE_LABEL", substring = true) }
@@ -192,8 +196,8 @@ class CloneFlowUiTest {
         //    engine reports the clone RUNNING, dismiss its UI, then
         //    prove the second real run by the sandbox launch counter.
         waitInstanceSettled(secondUuid)
-        r.waitUntil(TIMEOUT) { textExists(SECOND_CARD) }
-        r.onNodeWithText(SECOND_CARD).performClick()
+        r.waitUntil(TIMEOUT) { textExists(secondCardName) }
+        r.onNodeWithText(secondCardName).performClick()
         pollUntil(120_000) { instanceStateIs(secondUuid, InstanceState.RUNNING) }
         // The re-run brings its UI up again; dismiss through the engine.
         waitInstanceSettled(secondUuid)
@@ -206,8 +210,8 @@ class CloneFlowUiTest {
         )
 
         // 9) Long-press the probe card -> manage dialog -> rename.
-        r.waitUntil(TIMEOUT) { textExists(PROBE_CARD) }
-        r.onNodeWithText(PROBE_CARD)
+        r.waitUntil(TIMEOUT) { textExists(probeCardName) }
+        r.onNodeWithText(probeCardName)
             .performTouchInput { longClick() }
         r.waitForIdle()
         r.waitUntil(TIMEOUT) {
@@ -232,8 +236,8 @@ class CloneFlowUiTest {
 
         // 12) Delete the second app's clone the same way; home returns
         //     to the empty state.
-        r.waitUntil(TIMEOUT) { textExists(SECOND_CARD) }
-        r.onNodeWithText(SECOND_CARD)
+        r.waitUntil(TIMEOUT) { textExists(secondCardName) }
+        r.onNodeWithText(secondCardName)
             .performTouchInput { longClick() }
         r.waitForIdle()
         r.waitUntil(TIMEOUT) {
@@ -353,6 +357,19 @@ class CloneFlowUiTest {
         return null
     }
 
+    /** The instance's real display name (clone numbering is global). */
+    private fun awaitDisplayName(uuid: String): String? {
+        repeat(20) {
+            val name = runBlocking {
+                instanceManager.instancesFlow().first()
+                    .firstOrNull { it.instanceId == uuid }?.displayName
+            }
+            if (name != null) return name
+            Thread.sleep(500)
+        }
+        return null
+    }
+
     /** Reads "name=N"-style probe counter files. */
     private fun counterValue(f: File): Int =
         if (f.isFile) f.readText().substringAfterLast('=').trim().toIntOrNull() ?: 0 else 0
@@ -375,12 +392,8 @@ class CloneFlowUiTest {
     private companion object {
         const val PROBE_PKG = "com.advancedvirtualspace.probe"
         const val PROBE_LABEL = "AVS Engine Probe"
-        // The test starts from an empty home (asserted), so both clones
-        // are the first of their kind: '#1'.
-        const val PROBE_CARD = "AVS Engine Probe #1"
         const val SECOND_PKG = "com.advancedvirtualspace.probe2"
         const val SECOND_LABEL = "AVS Second Probe"
-        const val SECOND_CARD = "AVS Second Probe #1"
         const val TIMEOUT = 30_000L
         const val LONG_TIMEOUT = 180_000L
     }
