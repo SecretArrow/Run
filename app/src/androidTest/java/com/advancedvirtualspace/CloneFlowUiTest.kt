@@ -12,6 +12,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.advancedvirtualspace.core.instance.InstanceManager
@@ -245,7 +248,13 @@ class CloneFlowUiTest {
         // Stage 2: the CARD (a clickable node with the exact name) must
         // leave the grid. Lingerers cannot keep this alive: dialog titles
         // and 'X deleted' snackbars carry the text but no click action.
-        r.waitUntil(LONG_TIMEOUT) { !cardExists("Ui Probe Clone") }
+        if (!pollUntil(LONG_TIMEOUT) { !cardExists("Ui Probe Clone") }) {
+            assertTrue(
+                "DB row deleted but the card never left the grid. " +
+                    "Visible texts: ${allVisibleTexts()}",
+                false
+            )
+        }
 
         // 12) Delete the second app's clone the same way; home returns
         //     to the empty state.
@@ -264,7 +273,13 @@ class CloneFlowUiTest {
             }
         }
         assertTrue("delete did not remove the second instance row", secondDbDeleted)
-        r.waitUntil(LONG_TIMEOUT) { !cardExists(secondCardName) }
+        if (!pollUntil(LONG_TIMEOUT) { !cardExists(secondCardName) }) {
+            assertTrue(
+                "DB row deleted but the second card never left the grid. " +
+                    "Visible texts: ${allVisibleTexts()}",
+                false
+            )
+        }
         r.waitUntil(TIMEOUT) { textExists("No clones yet") }
     }
 
@@ -311,6 +326,24 @@ class CloneFlowUiTest {
     private fun pickerIsGone(): Boolean = runCatching {
         compose.onAllNodesWithText("Clone an app").fetchSemanticsNodes().isEmpty()
     }.getOrDefault(true)
+
+    /**
+     * Diagnostic dump for delete failures: every text visible in the
+     * app's semantics trees (main window + dialogs).
+     */
+    private fun allVisibleTexts(): String = runCatching {
+        compose.onAllNodes(matcherWithEverything)
+            .fetchSemanticsNodes()
+            .mapNotNull { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.joinToString(",")
+                    ?: node.config.getOrNull(SemanticsProperties.ContentDescription)
+                        ?.joinToString(",")
+            }
+            .distinct()
+            .joinToString(" | ")
+    }.getOrDefault("<semantics unavailable>")
+
+    private val matcherWithEverything = SemanticsMatcher("any") { true }
 
     /**
      * True when a CLICKABLE node carries this exact text — i.e. a clone
